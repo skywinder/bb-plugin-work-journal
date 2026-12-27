@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work Journal · Evening recap preview</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --ink:var(--foreground,light-dark(#20232c,#edeef2));
+  --quiet:var(--muted-foreground,light-dark(#606572,#adb4bf));
+  --rule:var(--border,light-dark(#dcdfe3,#393c43));
+  --soft:var(--muted,light-dark(#f3f4f6,#26282c));
+  --paper:var(--card,light-dark(white,#1c1e22));
+  --spot:var(--brand,light-dark(#344fd2,#a5b5ff));
+  --good:light-dark(#137557,#6ed4b0);
+  --corner:var(--radius,12px);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:14px/1.45 var(--font-sans, -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);color:var(--ink);font-variant-numeric:tabular-nums}
+main{max-width:830px;margin:auto}
+button{border:0;font:inherit;cursor:pointer;color:inherit;background:none;padding:0;border-radius:7px}
+button:hover{background-color:var(--soft)}
+button:focus-visible{outline:2px solid var(--spot);outline-offset:2px}
+.flex{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.group{display:flex;align-items:center;gap:8px}
+small,.muted,.foot{color:var(--quiet);font-size:12px}
+small{display:block}
+.demo{font-size:12px;color:var(--quiet);padding:6px 0 12px}
+.demo button{padding:4px 7px;text-decoration:underline;text-underline-offset:3px}
+svg{display:block;flex-shrink:0}
+.panel{background:var(--paper);border-radius:var(--corner);padding:18px 22px;box-shadow:inset 0 0 0 1px var(--rule)}
+.mast{padding-bottom:14px;border-bottom:1px solid var(--rule);font-size:13px}
+h1,h2,p{margin:0}
+h1{font-size:23px;letter-spacing:-.7px;line-height:1.25;font-weight:610}
+h2{font-size:14px;font-weight:600}
+.headline{font-weight:530;font-size:17px;letter-spacing:-.25px}
+.book{color:var(--spot)}
+.recap{display:grid;grid-template-columns:1fr auto;gap:14px;padding:19px 0 0;align-items:center}
+.recap p{margin-top:6px;color:var(--quiet);font-size:13px}
+.action{display:flex;gap:8px;align-items:center;justify-content:center;background:var(--ink);color:var(--paper);font-size:13px;font-weight:540;padding:9px 13px;white-space:nowrap}
+.action:hover{background:var(--ink);opacity:.85}
+.recap h2{font-size:13px;color:var(--quiet);font-weight:500;margin-bottom:7px}
+.foot{margin-top:16px;padding-top:12px;border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;column-gap:14px;row-gap:4px}
+.foot b{font-weight:600;color:var(--ink)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--spot);margin-inline-end:3px}
+#back{padding:5px 7px;font-size:13px;color:var(--quiet);margin-left:-6px}
+.switch{display:flex;background:var(--soft);border-radius:8px;padding:3px}
+.switch button{padding:5px 15px;font-size:13px;line-height:20px;color:var(--quiet)}
+.switch button[aria-pressed=true]{color:var(--ink);background:var(--paper);box-shadow:0 1px 3px #0002;font-weight:600}
+.hero{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:20px;margin:20px 0}
+#score{font-size:14px;margin-top:6px;color:var(--quiet)}
+#score b{color:var(--ink)}
+#chart{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+#chart button{font-size:11px;color:var(--quiet);padding:5px 0 4px}
+#chart button[aria-pressed=true]{background:color-mix(in srgb,var(--spot) 9%,transparent);color:var(--ink)}
+#chart .track{height:39px;display:flex;align-items:end;justify-content:center;margin:4px 0 5px}
+#chart i{width:54%;max-width:27px;border-radius:3px 3px 1px 1px;background:color-mix(in srgb,var(--spot) 34%,var(--soft))}
+#chart button:hover i,#chart button[aria-pressed=true] i,#chart.all i{background:var(--spot)}
+#chart b{font-weight:560;color:var(--ink)}
+.section{display:flex;align-items:baseline;gap:10px;border-top:1px solid var(--rule);padding:14px 0 8px}
+.task{display:grid;grid-template-columns:114px minmax(0,1fr) auto;align-items:baseline;gap:8px;padding:7px 0;font-size:13px}
+.project{color:var(--quiet);font-size:12px}
+.status{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--quiet)}
+.status .mark{width:7px;height:7px;border:1.5px solid currentColor;border-radius:50%}
+.done{color:var(--good)}
+.done .mark{background:currentColor}
+.now{display:block;margin-top:2px;font-size:12px;color:var(--good)}
+summary{cursor:pointer;border-radius:4px}
+summary:focus-visible{outline:2px solid var(--spot);outline-offset:2px}
+.task:hover,.evidence[open] .task{background:var(--soft)}
+.task::-webkit-details-marker{display:none}
+.project:before{content:'›';display:inline-block;width:14px;font-size:14px}
+.evidence[open] .project:before{content:'⌄'}
+.evidence .excerpt{margin:4px 0 10px 14px;padding:3px 12px;border-left:2px solid var(--rule);font-size:13px}
+.excerpt p+p{margin-top:6px}
+.excerpt b,.notes dt{font-weight:550}
+.excerpt small{margin-top:6px}
+.notes{font-size:13px;line-height:1.5;margin:1px 0 13px;display:grid;grid-template-columns:122px 1fr;row-gap:5px}
+.notes dt{color:var(--quiet)}
+.notes dd{margin:0}
+#unplanned{font-size:13px;padding:0 0 13px}
+#unplanned summary{color:var(--spot);padding:5px 0}
+#unplanned p{margin:5px 0 0 14px}
+#coverage{border-top:1px solid var(--rule);padding-top:11px;margin-top:14px;color:var(--quiet);font-size:12px}
+#coverage strong{color:var(--ink);font-size:13px;font-weight:600}
+#coverage p{margin:6px 0 0 14px}
+#coverage progress{display:block;width:100%;height:6px;margin:9px 0;accent-color:var(--spot)}
+#runs{font-size:13px}
+#summary{margin-top:4px}
+@media(max-width:590px){
+  .hero,.recap{grid-template-columns:1fr;gap:12px}
+  .panel{padding:16px}
+  h1{font-size:21px}
+  .mast,.mast .group{gap:5px}
+  .switch button{padding:5px 10px}
+  .task{grid-template-columns:1fr auto;gap:3px 9px;padding:8px 0}
+  .notes{grid-template-columns:1fr;row-gap:1px}
+  .notes dd{margin-bottom:6px}
+  .project{grid-column:1/3}
+  .headline{font-size:16px}
+  .foot{column-gap:12px}
+  .section{flex-wrap:wrap;gap:5px 9px}
+}
+@media(max-width:390px){.mast .book,.optional{display:none}}
+</style>
+</head>
+<body>
+<main>
+<div class="flex demo"><span>Interactive preview · Sample data</span><button id="reset">Reset</button></div>
+<section id="thread" class="panel" aria-label="Example of the selected thread header">
+  <div class="flex mast">
+    <div class="group">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3 4h14v10H8l-5 3z" stroke-linejoin="round"/></svg>
+      <span class="muted">Workspace</span><span class="muted">/</span><b>Daily notes</b>
+    </div>
+    <span class="muted">Thread</span>
+  </div>
+  <div class="recap">
+    <div>
+      <h2 class="group"><span class="dot"></span>Evening recap · Sun, Dec 27 · 22:00</h2>
+      <div class="headline">3 tasks · 2 completed · 1 in progress</div>
+      <p>Fixed checkout totals and published the setup guide.<br>The checkout timeout is still under investigation.</p>
+    </div>
+    <button class="action" id="open">Open journal <span aria-hidden="true">→</span></button>
+  </div>
+  <div class="foot"><span><b>2</b> projects</span><span><b>5</b> active threads</span><span><b>18</b> messages</span><span><b>4</b> automation runs</span></div>
+</section>
+<section id="journal" class="panel" hidden>
+  <div class="flex mast">
+    <div class="group">
+      <button id="back" aria-label="Back to thread">← Thread</button><span class="muted">/</span>
+      <svg class="book" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="2" width="14" height="16" rx="2"/><path d="M7 2v16m3-11h4m-4 3h3"/></svg>
+      <b>Work Journal</b>
+    </div>
+    <div class="switch" role="group" aria-label="Time period">
+      <button id="day">Day</button><button id="week">Week</button>
+    </div>
+  </div>
+  <div class="hero">
+    <div aria-live="polite"><h1 id="date"></h1><p id="score"></p><small id="summary"></small></div>
+    <div id="chart" role="group" aria-label="Tasks per day. Choose a day to view its recap."></div>
+  </div>
+  <section id="retro" hidden>
+    <div class="section"><h2>Weekly retrospective</h2><small>Partial coverage</small></div>
+    <dl class="notes">
+      <dt>Highlights</dt><dd>Fixed checkout totals and verified a backup restore on a fresh machine.</dd>
+      <dt>Recurring issue</dt><dd>The link checker found broken links on Thursday and again on Sunday.</dd>
+      <dt>Still open</dt><dd>Checkout timeouts need investigation. The image migration is waiting for access.</dd>
+    </dl>
+    <details id="unplanned">
+      <summary>Unplanned work · 1 confirmed</summary>
+      <p>Friday · Repaired two broken links after Thursday’s alert. The request called this an unexpected fix.</p>
+      <p class="muted">Of 9 personal tasks, 6 matched the weekly plan. Two had too little context to classify.</p>
+    </details>
+  </section>
+  <div class="section"><h2>Personal</h2><small id="details"></small><small>Expand a task for evidence</small></div>
+  <div id="tasks"></div>
+  <div class="section"><h2>Background</h2><small id="automation"></small></div>
+  <p id="runs"></p>
+  <div class="foot" id="metrics"></div>
+  <details id="coverage">
+    <summary><strong>Coverage</strong> · <span id="coverageLabel"></span></summary>
+    <progress id="ratio" aria-label="Eligible requests analyzed"></progress>
+    <p id="missing"></p>
+    <p>BB history · All visible threads in this sample were indexed. Hidden workers are excluded.</p>
+    <p>Archive history · Direct app actions were available for this period.</p>
+  </details>
+</section>
+</main>
+<script>
+// Fixed storyboards. All names, dates, counts and states are illustrative.
+const lookup = id => document.getElementById(id)
+const names = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
+const cards = [
+  ['Storefront','Fix checkout totals','Completed'],
+  ['Docs','Publish the setup guide','Completed'],
+  ['Storefront','Investigate checkout timeout','In progress'],
+  ['Studio','Restore the daily backup','Completed'],
+  ['Studio','Verify the restore on a fresh machine','Completed'],
+  ['Docs','Update integration examples','Completed'],
+  ['Storefront','Test the guest checkout flow','Completed'],
+  ['Studio','Move cached images to storage','Blocked'],
+  ['Docs','Repair broken links','Completed']
+]
+const frames = [
+  [[0,1],[3,11,1,1,2],'Backups finished on schedule.'],
+  [[0,3,4],[5,19,3,2,3],'The backup verification passed.'],
+  [[1],[2,9,0,0,1],'Documentation built successfully.'],
+  [[1,4,5,6],[8,24,4,2,5],'The link checker found two broken links.'],
+  [[7,8],[3,10,1,1,2],'All documentation links passed.'],
+  [[0],[2,8,1,1,2],'Checkout tests ran on three browsers.'],
+  [[0,2,1],[5,18,3,1,4],'The nightly link check found two new broken links.']
+]
+const weekFrame = [[0,2,6,1,5,8,3,4,7],[18,99,13,8,19],'The latest link check still needs attention.']
+const evidence = [
+  ['Fix the tax calculation before checkout.','Totals now match the invoice on all test orders.','PR #42 · linked in BB'],
+  ['Publish the setup guide with the new steps.','The guide is live. The setup page links to it.','Setup guide · linked in BB'],
+  ['Find out why checkout times out.','The timeout was reproduced. Tracing is still in progress.'],
+  ['Restore the latest backup to staging.','Restored the nightly backup and checked the record count.'],
+  ['Verify the restore from a clean machine.','The second restore passed on a fresh machine.'],
+  ['Update the integration snippets.','Replaced the outdated examples and checked the commands.'],
+  ['Check guest checkout in three browsers.','All three browsers passed the guest checkout test.'],
+  ['Move the cached images into storage.','The storage account needs write access.'],
+  ['Unexpected fix outside our plan. Please repair these two broken links.','Both links are fixed and the check passed on Friday.']
+]
+const workNotes = ['Investigating the rounding error.','The guide is in review.','','','Preparing a clean machine.']
+const coverageByDay = [[5,5,1],[6,7,0],[3,3,0],[8,9,0],[4,4,1],[3,3,0],[6,7,0]]
+const pastStatus = [{'0':'In progress','1':'In progress'},{'4':'In progress'},{'1':'In progress'},{'1':'In progress'},{},{'0':'In progress'},{}]
+let selected = 6
+const chart = lookup('chart')
+names.forEach((name,index)=>{
+  const count = frames[index][0].length
+  const bar = document.createElement('button')
+  bar.setAttribute('aria-label',name + ', Dec ' + (21+index) + ', ' + count + (count===1?' task':' tasks'))
+  bar.innerHTML = '<b>'+count+'</b><span class="track"><i style="height:'+count*9+'px"></i></span>'+name.slice(0,3)
+  bar.onclick = ()=>{ selected = index; showPeriod(false) }
+  chart.append(bar)
+})
+function showPeriod(weekly){
+  const [indices,stats,summary] = weekly ? weekFrame : frames[selected]
+  const [threads,messages,archived,manual,background] = stats
+  const status = id => (!weekly && pastStatus[selected][id]) || cards[id][2]
+  const totalDone = indices.filter(id=>status(id)==='Completed').length
+  const projects = new Set(indices.map(id=>cards[id][0])).size
+  lookup('week').setAttribute('aria-pressed',weekly)
+  lookup('day').setAttribute('aria-pressed',!weekly)
+  chart.classList.toggle('all',weekly)
+  Array.from(chart.children).forEach((button,i)=>button.setAttribute('aria-pressed',!weekly && selected===i))
+  lookup('date').textContent = weekly ? 'Dec 21–27, 2026' : names[selected]+', Dec '+(21+selected)
+  lookup('score').innerHTML = '<b>'+indices.length+(weekly?' unique':'')+(indices.length===1?' task':' tasks')+'</b> · '+totalDone+' completed'
+  lookup('summary').textContent = weekly ? 'Each task counts once this week.' : 'Saved at 22:00 · Day ends at 04:00'
+  lookup('retro').hidden = !weekly
+  lookup('unplanned').open = false
+  lookup('coverage').open = false
+  const [analyzed,eligible,excluded] = weekly ? [35,38,2] : coverageByDay[selected]
+  lookup('coverageLabel').textContent = analyzed+' of '+eligible+' eligible requests analyzed'
+  lookup('ratio').max = eligible
+  lookup('ratio').value = analyzed
+  lookup('missing').textContent = (eligible-analyzed)+' pending · '+excluded+' excluded by project settings'
+  lookup('details').textContent = projects + (projects===1?' project':' projects')
+  lookup('tasks').innerHTML = indices.map(id=>{
+    const [project,task,current] = cards[id]
+    const saved = status(id)
+    const now = saved===current ? '' : '<span class="now">Now · '+current+'</span>'
+    const [request,result,artifact] = evidence[id]
+    const note = saved===current ? result : workNotes[id]
+    const link = saved===current && artifact ? ' · '+artifact : ''
+    return '<details class="evidence"><summary class="task"><span class="project">'+project+'</span><span>'+task+now+'</span><span class="status '+(saved==='Completed'?'done':'')+'"><span class="mark"></span>'+saved+'</span></summary>'+
+      '<div class="excerpt"><p><b>Request</b> · '+request+'</p><p><b>Result</b> · '+note+'</p><small>Sample BB messages'+link+'</small></div></details>'
+  }).join('')
+  lookup('runs').textContent = summary
+  lookup('automation').textContent = background+(background===1?' automation run':' automation runs')
+  lookup('metrics').innerHTML = '<span><b>'+threads+'</b> active threads</span><span><b>'+messages+'</b> messages</span><span><b>'+archived+'</b> archived · <b>'+manual+'</b> directly in the app</span>'
+}
+function view(open){
+  lookup('thread').hidden = open
+  lookup('journal').hidden = !open
+  selected = 6
+  if(open) showPeriod(false)
+  lookup(open?'back':'open').focus({preventScroll:true})
+}
+lookup('open').onclick = ()=>view(true)
+lookup('back').onclick = lookup('reset').onclick = ()=>view(false)
+lookup('week').onclick = ()=>showPeriod(true)
+lookup('day').onclick = ()=>showPeriod(false)
+if(location.hash==='#week'){view(true);showPeriod(true)}
+</script>
+</body>
+</html>
