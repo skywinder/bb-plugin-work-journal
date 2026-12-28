@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { connect, type Options } from "../src/providers.ts";
+import { analyze, units } from "../src/analysis.ts";
+import { fixture, thread, turn, start } from "./fixture.ts";
+
+const day = "2026-12-21";
+const opts: Options = { provider: "api", mode: "standard", excluded: [] };
+const signal = new AbortController().signal;
+const answer = (evidence = ["m0"], match: string | null = null) =>
+  JSON.stringify({
+    tasks: [
+      {
+        match,
+        title: "Fix tax",
+        summary: "Tax corrected",
+        status: "Completed",
+        evidence,
+        plan: "Unplanned",
+        quote: "invented quote",
+      },
+    ],
+  });
+
+for (const provider of ["codex", "claude", "api"] as const)
+  for (const mode of ["standard", "final", "progress"] as const)
+    test(provider + " / " + mode + " sends only permitted text", async (t) => {
+      const f = fixture(turn());
+      t.after(() => f.harness.lifecycle.dispose());
+      await f.sync();
+      const options = { ...opts, provider, mode };
+      const u = units(f.store, f.store.messages(day), options)[0];
+      const dir = await mkdtemp(join(tmpdir(), "journal-test-"));
+      const path = process.env.PATH;
+      const capture = join(dir, "input");
+      t.after(async () => {
+        process.env.PATH = path;
+        await rm(dir, { recursive: true });
+      });
+      const reply = answer([
+        mode === "standard" ? "m1" : mode === "final" ? "m0" : "m2",
+      ]);
+      let endpoint = "";
+      if (provider === "api") {
+        const server = createServer(async (req, res) => {
+          let data = "";
+          for await (const chunk of req) data += chunk;
+          assert.equal(req.headers.authorization, "Bearer fictional");
+          await writeFile(capture, JSON.parse(data).messages[0].content);
+          res.end(
+            JSON.stringify({ choices: [{ message: { content: reply } }] }),
+          );
+        }).listen(0, "127.0.0.1");
+        t.after(() => {
+          server.close();
+        });
+        await once(server, "listening");
+        endpoint =
+          "http://127.0.0.1:" +
+          (server.address() as { port: number }).port +
+          "/chat/completions";
+      } else {
+        process.env.PATH = dir + ":" + path;
+        await writeFile(
+          join(dir, provider),
+          `#!/bin/sh
+printf '%s\\n' "$@" > '${capture}.args'
+cat > '${capture}'
+printf '%s' '${reply}'
+`,
+          { mode: 0o700 },
+        );
+      }
+      await analyze(
+        f.store,
+        f.bb.sdk.threads,
+        u,
+        options,
+        connect(provider, { endpoint, model: "example", apiKey: "fictional" }),
+        signal,
+      );
+      const prompt = await readFile(capture, "utf8");
+      assert.ok(prompt.includes("Reply-one"));
+      assert.equal(prompt.includes("Request-one"), mode !== "final");
+      assert.equal(prompt.includes("Progress-one"), mode === "progress");
+      assert.doesNotMatch(
+        prompt,
+        /attachment-private|private tool output|fictional/,
+      );
+      if (provider !== "api")
+        assert.match(
+          await readFile(capture + ".args", "utf8"),
+          provider === "codex" ? /read-only/ : /--tools\n\n/,
+        );
+      const task = f.store.assessments(day, day)[0].observations[0];
+      assert.equal(task.status, "Completed");
+      assert.equal(task.plan, "Unknown");
+      assert.deepEqual(task.evidence.at(-1)?.links, [
+        "https://example.org/pull/3",
+      ]);
+    });
+test("deny exclusions through delegation, retries, stale queue entries and cached context", async (t) => {
+  const parent = turn(thread("parent", "private"));
+  const retry = turn(parent.t, start + 1000, 6);
+  retry.events[0].data.retryOfRequestId = "req0";
+  const child = turn(
+    thread("child", "public"),
+    start + 2000,
+    0,
+    undefined,
+    "parent",
+  );
+  const other = turn(thread("other", "public"), start + 3000);
+  const f = fixture(parent, retry, child, other);
+  t.after(() => f.harness.lifecycle.dispose());
+  await f.sync();
+  const rows = f.store.messages(day);
+  const queue = units(f.store, rows, opts);
+  assert.equal(queue.length, 3);
+  const run = (index: number, settings: Options) =>
+    analyze(
+      f.store,
+      f.bb.sdk.threads,
+      queue[index],
+      settings,
+      async (prompt) => {
+        if (index === 2)
+          assert.doesNotMatch(
+            prompt,
+            /Tax corrected|Reply-parent|Request-parent/,
+          );
+        return answer();
+      },
+      signal,
+    );
+  await run(0, opts);
+  const restricted = { ...opts, excluded: ["private"] };
+  assert.deepEqual(
+    units(f.store, rows, restricted).map((u) => u.excluded),
+    [true, true, false],
+  );
+  assert.equal(await run(0, restricted), false);
+  assert.equal(await run(1, restricted), false);
+  await run(2, restricted);
+  await run(2, { ...opts, mode: "final" });
+});
+test("unknown evidence fails closed, failed provider preserves previous assessment and does not fall back", async (t) => {
+  const f = fixture(turn());
+  t.after(() => f.harness.lifecycle.dispose());
+  await f.sync();
+  const u = units(f.store, f.store.messages(day), opts)[0];
+  const run = (mock: () => Promise<string>) =>
+    analyze(f.store, f.bb.sdk.threads, u, opts, mock, signal);
+  await run(async () => answer());
+  const previous = f.store.assessments(day, day);
+  assert.equal(previous[0].observations[0].status, "In progress");
+  await assert.rejects(
+    run(async () => answer(["fake"])),
+    /evidence/,
+  );
+  await assert.rejects(
+    run(async () => answer(["m0"], "g100")),
+    /task/,
+  );
+  let calls = 0;
+  await assert.rejects(
+    run(async () => {
+      calls++;
+      throw Error("quota");
+    }),
+    /quota/,
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual(f.store.assessments(day, day), previous);
+});
