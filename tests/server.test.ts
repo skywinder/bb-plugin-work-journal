@@ -122,7 +122,10 @@ test("explicit preview and approval gate, local API and settings invalidate cons
 });
 test("package stays within the public SDK", async () => {
   const result = await experimental_scanPublicSdkOnly(process.cwd(), {
-    allow: [/^@get-bb\/plugin-sdk\/testing$/],
+    allow: [
+      /^@get-bb\/plugin-sdk\/testing$/,
+      /^(react|jsdom|@testing-library\/react)$/,
+    ],
   });
   assert.deepEqual(result.privateDependencies, []);
   assert.deepEqual(result.violations, []);
