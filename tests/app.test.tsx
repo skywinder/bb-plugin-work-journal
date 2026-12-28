@@ -14,6 +14,7 @@ import {
 import type { Page } from "../server.ts";
 
 test("BB slots show the badge and selected card, navigate by date and message sequence, and read without analysis", async (t) => {
+  t.mock.method(Date, "now", () => start + 3600000);
   const dom = new JSDOM("<!doctype html><body></body>", {
     url: "http://localhost",
   });

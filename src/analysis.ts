@@ -205,7 +205,14 @@ export async function analyze(
     )
       throw Error("Message changed");
     const id = "m" + inputs.length;
-    const text = message.text.slice(0, m.kind === "Progress" ? 1000 : 6000);
+    const max =
+      m.kind === "Progress"
+        ? 1000
+        : Math.min(6000, Math.floor(30000 / selected.length));
+    const text =
+      message.text.length > max
+        ? message.text.slice(0, max / 2) + " … " + message.text.slice(-max / 2)
+        : message.text;
     inputs.push({ id, kind: m.kind, text });
     refs.set(id, {
       thread: m.thread,
@@ -215,6 +222,7 @@ export async function analyze(
       links: links(text),
     });
   }
+  signal.throwIfAborted();
   const context = candidates(store, u, policy, inputs);
   const goals = context.map((t, i) => ({
     key: "g" + i,
@@ -254,7 +262,8 @@ export async function analyze(
       inputs.some(
         (m) => task.evidence.includes(m.id) && m.text.includes(task.quote),
       );
-    const id = match?.id ?? digest(u.request + "/" + i).slice(0, 24);
+    const id =
+      match?.id ?? digest(u.chain.at(-1)!.request + "/" + i).slice(0, 24);
     // Attach the local request even in final-only mode, without sending its text or links.
     const request = u.messages.find((m) => m.kind === "Request");
     if (request && !evidence.some((e) => e.kind === "Request"))

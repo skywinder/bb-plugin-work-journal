@@ -90,11 +90,11 @@ function projectRows(
         const origin =
           plugin === "automations"
             ? "automations"
-            : plugin || !req || row.turnRequest.isGrouped
+            : !req || row.turnRequest.isGrouped
               ? "other"
               : row.senderThreadId
                 ? "delegate"
-                : row.initiator === "user"
+                : !plugin && row.initiator === "user"
                   ? "user"
                   : "other";
         owner = {
@@ -244,6 +244,7 @@ export async function syncAll(
   eras: Era[],
   signal: AbortSignal,
   progress = () => {},
+  changed = new Set<string>(),
 ) {
   const inventory = new Map<string, Thread>();
   store.put("scanning", true);
@@ -281,17 +282,27 @@ export async function syncAll(
       signal.throwIfAborted();
       for (const id of ids) if (!inventory.has(id)) store.forget(id);
     }
+    const rebuild = store.get<number>("readerVersion", 0) !== 2;
     let count = 0;
     for (const t of [...inventory.values()].sort(
       (a, b) => b.updatedAt - a.updatedAt,
     )) {
       signal.throwIfAborted();
-      await syncThread(store, threads, t, eras, signal);
+      await syncThread(
+        store,
+        threads,
+        t,
+        eras,
+        signal,
+        rebuild || changed.has(t.id),
+      );
       if (++count % 25 === 0) {
         progress();
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     }
+    signal.throwIfAborted();
+    store.put("readerVersion", 2);
     store.put("lastSync", Date.now());
     store.put("inventoryError", false);
   } catch {

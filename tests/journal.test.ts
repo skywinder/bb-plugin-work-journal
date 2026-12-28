@@ -48,6 +48,7 @@ function reply(
   });
 }
 test("22:00 is immutable, delayed AI results supplement it and later work belongs to the day until 04:00", async (t) => {
+  t.mock.method(Date, "now", () => at("21T21:00"));
   const a = turn(),
     b = turn(thread("later"), at("21T12:00")),
     c = turn(thread("evening"), at("21T23:30"));
@@ -116,6 +117,7 @@ test("Sunday stays in the previous week, including across daylight saving change
   );
 });
 test("only the last seven days by default, explicit history, incremental change, zero analysis on read", async (t) => {
+  t.mock.method(Date, "now", () => at("21T21:00"));
   const samples = Array.from({ length: 8 }, (_, i) =>
     turn(thread("d" + i), start - i * 86400000),
   );
@@ -183,4 +185,40 @@ test("independent automation in a shared thread, delegated contribution and reop
   assert.equal(report.group.background.length, 1);
   assert.equal(report.group.appearances, 2);
   assert.equal(period(f.store, day, day, defaults).pending.length, 0);
+});
+test("a model response just after the deadline stays out of the original even on a late scheduler tick", async (t) => {
+  const evening = at("21T22:00");
+  t.mock.method(Date, "now", () => evening + 1000);
+  const f = fixture(turn());
+  t.after(() => f.harness.lifecycle.dispose());
+  setClock(f.store, clock, start);
+  await f.sync();
+  await run(f, recent(day), async (p) => reply(p));
+  reconcile(f.store, evening + 15000, defaults);
+  const report = view(f.store, day, false, defaults, day);
+  assert.equal(report.stats.analyzed, 0);
+  assert.equal(report.group.tasks.length, 0);
+  assert.equal(report.supplement.tasks.length, 1);
+  assert.equal(report.afterMessages, 0);
+});
+test("a routed delegate can finish before its parent and both keep one identity even without a model match", async (t) => {
+  const parent = turn();
+  parent.reply.createdAt += 5000;
+  const child = turn(
+    thread("child", "docs"),
+    start + 1000,
+    0,
+    "routing-plugin",
+    "one",
+  );
+  const f = fixture(parent, child);
+  t.after(() => f.harness.lifecycle.dispose());
+  setClock(f.store, clock, start);
+  await f.sync();
+  await run(f, recent(day), async (p) => reply(p));
+  const report = view(f.store, day, false, defaults, day);
+  assert.equal(report.group.tasks.length, 1);
+  assert.equal(report.group.tasks[0].primary, "shop");
+  assert.equal(report.group.tasks[0].evidence.length, 4);
+  assert.equal(report.stats.unknown, 0);
 });

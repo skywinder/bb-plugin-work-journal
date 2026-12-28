@@ -174,6 +174,7 @@ export default async function plugin(bb: BbPluginApi) {
       }
     | undefined;
   let dirty = true;
+  let changed = new Set<string>();
   const notify = () => {
     if (!generation.signal.aborted) bb.realtime.publish("journal-changed", {});
   };
@@ -236,6 +237,8 @@ export default async function plugin(bb: BbPluginApi) {
     if (scan || paused()) return scan;
     const signal = generation.signal;
     dirty = false;
+    const queued = changed;
+    changed = new Set<string>();
     scan = (async () => {
       const names = await bb.sdk.projects.list({
         includePersonal: true,
@@ -250,7 +253,7 @@ export default async function plugin(bb: BbPluginApi) {
       .catch(() => {})
       .then(async () => {
         if (signal.aborted) return;
-        await syncAll(store, bb.sdk.threads, eras(), signal, notify);
+        await syncAll(store, bb.sdk.threads, eras(), signal, notify, queued);
         if (signal.aborted) return;
         issue();
         const opts = analysis();
@@ -302,7 +305,9 @@ export default async function plugin(bb: BbPluginApi) {
     "thread.unarchived",
     "experimental_thread.events",
   ] as const)
-    bb.events.on(name, () => {
+    bb.events.on(name, ({ thread }) => {
+      if (paused() || thread.visibility !== "visible") return;
+      changed.add(thread.id);
       dirty = true;
     });
   bb.events.on("thread.archived", ({ thread }) => {
@@ -423,6 +428,7 @@ export default async function plugin(bb: BbPluginApi) {
     journal_clear: () => {
       halt();
       generation = new AbortController();
+      changed.clear();
       store.clear();
       store.put("paused", true);
       notify();

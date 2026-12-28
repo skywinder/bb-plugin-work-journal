@@ -178,3 +178,52 @@ test("unknown evidence fails closed, failed provider preserves previous assessme
   assert.equal(calls, 1);
   assert.deepEqual(f.store.assessments(day, day), previous);
 });
+test("explicit evidence permits unplanned classification and one request can describe independent goals", async (t) => {
+  const a = turn();
+  a.user.text =
+    "Unexpected outage outside the plan. Also update the setup guide.";
+  const f = fixture(a);
+  t.after(() => f.harness.lifecycle.dispose());
+  await f.sync();
+  const u = units(f.store, f.store.messages(day), opts)[0];
+  const item = JSON.parse(answer(["m0", "m1"])).tasks[0];
+  const send = async () =>
+    JSON.stringify({
+      tasks: [
+        { ...item, quote: "Unexpected outage outside the plan" },
+        { ...item, title: "Update guide", plan: "Unknown" },
+      ],
+    });
+  await analyze(f.store, f.bb.sdk.threads, u, opts, send, signal);
+  const result = f.store.assessments(day, day)[0].observations;
+  assert.notEqual(result[0].id, result[1].id);
+  assert.equal(result[0].plan, "Unplanned");
+  assert.equal(result[1].plan, "Unknown");
+});
+test("interrupted turns, system notifications and the journal itself cannot become completed tasks", async (t) => {
+  const a = turn();
+  a.events[2].data.status = "interrupted";
+  const sys = turn(thread("system"));
+  sys.user.initiator = "system";
+  const self = turn(thread("self"), start, 0, "work-journal");
+  const f = fixture(a, sys, self);
+  t.after(() => f.harness.lifecycle.dispose());
+  await f.sync();
+  const rows = f.store.messages(day);
+  assert.equal(rows.filter((m) => m.kind === "Result").length, 0);
+  assert.equal(rows.filter((m) => m.kind === "Request").length, 1);
+  let calls = 0;
+  const final = { ...opts, mode: "final" as const };
+  await analyze(
+    f.store,
+    f.bb.sdk.threads,
+    units(f.store, rows, final)[0],
+    final,
+    async () => {
+      calls++;
+      return answer();
+    },
+    signal,
+  );
+  assert.equal(calls, 0);
+});

@@ -53,7 +53,12 @@ export function period(
     ...units(store, early, opts),
     ...units(store, late, opts).map((u) => ({ ...u, id: u.id + "/late" })),
   ].sort((a, b) => a.at - b.at);
-  const assessed = new Map(store.assessments(from, to).map((a) => [a.unit, a]));
+  const assessed = new Map(
+    store
+      .assessments(from, to)
+      .filter((a) => a.created <= until)
+      .map((a) => [a.unit, a]),
+  );
   const policy = policyId(opts);
   const pending = queue.filter((u) => {
     const a = assessed.get(u.id);
@@ -224,9 +229,10 @@ export function view(
   const issued = weekly ? undefined : store.report<Snapshot>(date);
   const live = snapshot(store, from, to, opts);
   const saved = issued?.body ?? live;
-  const latest = issued
-    ? store.assessments(date, "9999-12-31").flatMap((a) => a.observations)
-    : [];
+  const latest =
+    !weekly && saved.facts.length
+      ? store.assessments(date, "9999-12-31").flatMap((a) => a.observations)
+      : [];
   const chart = aggregate(
     weekly ? live.facts : snapshot(store, mondayDate, sunday, opts).facts,
   ).chart;
