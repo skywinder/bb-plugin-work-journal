@@ -65,3 +65,28 @@ test("archives count changes once per visible thread, with direct attribution on
     total: null,
   });
 });
+test("Nested progress from a completed turn is never promoted to a final reply", async (t) => {
+  const sample = turn();
+  const f = fixture(sample);
+  t.after(() => f.harness.lifecycle.dispose());
+  f.harness.sdk.stub(
+    "threads.timeline",
+    async () =>
+      ({
+        rows: [
+          sample.user,
+          {
+            kind: "turn",
+            turnId: sample.reply.turnId,
+            children: [sample.reply],
+          },
+        ],
+        timelinePage: { olderCursor: null },
+      }) as never,
+  );
+  await f.sync();
+  assert.deepEqual(
+    f.store.messages(day).map((m) => m.kind),
+    ["Request", "Progress"],
+  );
+});

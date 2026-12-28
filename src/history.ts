@@ -39,6 +39,7 @@ function projectRows(
   thread: Thread,
   markers: Marker[],
   rows: Row[],
+  topLevel: Set<string>,
   eras: Era[],
 ) {
   const requests = new Map(
@@ -119,7 +120,8 @@ function projectRows(
         sender: source.sender,
       };
       messages.push(msg);
-      if (finished.has(row.turnId)) replies.set(row.turnId, msg);
+      if (finished.has(row.turnId) && topLevel.has(row.id))
+        replies.set(row.turnId, msg);
     }
   }
   for (const reply of replies.values()) reply.kind = "Result";
@@ -181,6 +183,7 @@ export async function syncThread(
     // Re-read visible rows on changed threads even when an in-place edit
     // did not advance the event sequence. Never persist tool or message text.
     const rows = new Map<string, Row>();
+    const topLevel = new Set<string>();
     let before: { anchorSeq: number; anchorId: string } | null = null;
     const seen = new Set<string>();
     do {
@@ -201,7 +204,10 @@ export async function syncThread(
           : {}),
       });
       for (const row of page.rows) {
-        if (row.kind === "conversation") rows.set(row.id, row);
+        if (row.kind === "conversation") {
+          rows.set(row.id, row);
+          topLevel.add(row.id);
+        }
         if (row.kind === "turn")
           for (const child of row.children ?? []) {
             if (child.kind === "conversation" && child.turnId === row.turnId)
@@ -218,6 +224,7 @@ export async function syncThread(
       t,
       [...store.markers(t.id), ...delta],
       [...rows.values()].sort((a, b) => a.messageSeq - b.messageSeq),
+      topLevel,
       eras,
     );
     store.replace(
@@ -282,7 +289,7 @@ export async function syncAll(
       signal.throwIfAborted();
       for (const id of ids) if (!inventory.has(id)) store.forget(id);
     }
-    const rebuild = store.get<number>("readerVersion", 0) !== 2;
+    const rebuild = store.get<number>("readerVersion", 0) !== 3;
     let count = 0;
     for (const t of [...inventory.values()].sort(
       (a, b) => b.updatedAt - a.updatedAt,
@@ -302,7 +309,7 @@ export async function syncAll(
       }
     }
     signal.throwIfAborted();
-    store.put("readerVersion", 2);
+    store.put("readerVersion", 3);
     store.put("lastSync", Date.now());
     store.put("inventoryError", false);
   } catch {

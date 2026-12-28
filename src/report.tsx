@@ -30,7 +30,9 @@ export function dateLabel(day: string, weekday = false) {
   });
 }
 export const plural = (n: number, s: string) =>
-  n + " " + s + (n === 1 ? "" : "s");
+  n +
+  " " +
+  (n === 1 ? s : s.endsWith("reply") ? s.slice(0, -1) + "ies" : s + "s");
 type Task = View["group"]["tasks"][number];
 type Props = {
   page: Page;
@@ -207,11 +209,11 @@ function Group({
             Background{" "}
             <span className={muted}>
               {" "}
-              · {plural(
-                runs ?? section.background.length,
-                "observed run",
-              )} · {section.background.filter((t) => t.attention).length} need
-              attention
+              · {plural(runs ?? section.background.length, "observed run")}
+              {section.background.length > 0 &&
+                " · " +
+                  section.background.filter((t) => t.attention).length +
+                  " flagged for attention"}
             </span>
           </h2>
           {section.background.map(evidence)}
@@ -280,11 +282,19 @@ export function Report({ page, go, open }: Props) {
               : dateLabel(date, true)}
           </h1>
           <p className="mt-2 text-sm">
-            {[plural(g.tasks.length, "task"), ...score].join(" · ")}
+            {s.eligible > s.analyzed && !g.tasks.length
+              ? "Analysis pending"
+              : [plural(g.tasks.length, "task"), ...score].join(" · ")}
           </p>
           <p className={"mt-1 " + muted}>
-            {plural(new Set(g.tasks.map((t) => t.primary)).size, "project")}
-            {weekly ? " · " + g.appearances + " daily appearances" : ""}
+            {g.tasks.length
+              ? plural(new Set(g.tasks.map((t) => t.primary)).size, "project")
+              : plural(s.threads, "active thread") +
+                " · " +
+                plural(s.requests + s.replies, "message")}
+            {weekly && g.tasks.length
+              ? " · " + g.appearances + " daily appearances"
+              : ""}
           </p>
         </div>
         <div
@@ -327,9 +337,9 @@ export function Report({ page, go, open }: Props) {
         <p className={muted}>
           {g.tasks.length
             ? "Expand a task for evidence"
-            : s.eligible > s.analyzed
-              ? "Analysis pending · Local activity is available below."
-              : "No assessed personal tasks for this period."}
+            : "No assessed personal tasks for this period."}
+          {c.eligible > c.analyzed &&
+            " · " + (c.eligible - c.analyzed) + " pending"}
         </p>
       </div>
       <Group section={g} open={open} names={names} runs={s.runs} />
@@ -339,8 +349,7 @@ export function Report({ page, go, open }: Props) {
           {plural(s.requests + s.replies, "message")}
         </p>
         <p className={muted}>
-          {plural(s.requests, "request")} ·{" "}
-          {plural(s.replies, "final reply").replace("replys", "replies")} ·{" "}
+          {plural(s.requests, "request")} · {plural(s.replies, "final reply")} ·{" "}
           {s.progress} progress updates counted separately
         </p>
         <p>

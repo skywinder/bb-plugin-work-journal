@@ -227,3 +227,29 @@ test("interrupted turns, system notifications and the journal itself cannot beco
   );
   assert.equal(calls, 0);
 });
+test("excluded child text is never retrieved, even on a retry or a project change in the queue", async (t) => {
+  const a = turn();
+  const b = turn(thread("child", "secret"), start + 1000, 0, "delivery", "one");
+  const retry = turn(b.t, start + 2000, 6, "delivery", "one");
+  retry.events[0].data.retryOfRequestId = "req0";
+  const f = fixture(a, b, retry);
+  t.after(() => f.harness.lifecycle.dispose());
+  await f.sync();
+  const blocked = { ...opts, excluded: ["secret"] };
+  const [root, delegate] = units(f.store, f.store.messages(day), blocked);
+  const send = async (prompt: string) => {
+    assert.doesNotMatch(prompt, /Reply-child|Request-child/);
+    return answer(["m0", "m1"]);
+  };
+  await analyze(f.store, f.bb.sdk.threads, root, blocked, send, signal);
+  assert.equal(
+    await analyze(f.store, f.bb.sdk.threads, delegate, blocked, send, signal),
+    false,
+  );
+  a.t.projectId = "secret";
+  await assert.rejects(
+    analyze(f.store, f.bb.sdk.threads, root, blocked, send, signal),
+    /Source changed/,
+  );
+  assert.equal(f.harness.inspection.sdk.callsTo("threads.message").length, 2);
+});

@@ -68,6 +68,7 @@ function Card({ threadId }: { threadId: string }) {
 }
 
 type Estimate = {
+  selection: string;
   token: string;
   eligible: number;
   excluded: number;
@@ -100,6 +101,15 @@ function Settings({ page, refresh }: { page: Page; refresh: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const { date, weekly } = page.report;
+  const selection = JSON.stringify([
+    provider,
+    mode,
+    excluded,
+    date,
+    weekly,
+    page.endpoint,
+    page.model,
+  ]);
   useEffect(() => {
     setEstimate(null);
     setMessage("");
@@ -130,12 +140,13 @@ function Settings({ page, refresh }: { page: Page; refresh: () => void }) {
     if (!provider) return;
     const options = { provider, mode, excluded };
     submit(async () =>
-      setEstimate(
-        await rpc.call("journal_preview", {
+      setEstimate({
+        selection,
+        ...(await rpc.call("journal_preview", {
           options,
           ...(period ? { period: { date, weekly } } : {}),
-        }),
-      ),
+        })),
+      }),
     );
   }
   const canRequest =
@@ -282,22 +293,23 @@ function Settings({ page, refresh }: { page: Page; refresh: () => void }) {
           </div>
         </details>
       )}
-      {estimate && provider && (
+      {estimate && estimate.selection === selection && provider && (
         <div className="space-y-2 rounded-md bg-muted p-3">
           <p>
             <strong>
               {estimate.from} – {estimate.to}
             </strong>{" "}
             · {estimate.eligible} eligible requests · {estimate.excluded}{" "}
-            excluded · {estimate.pending} pending sections
+            excluded · {estimate.pending} pending analysis units
           </p>
           <p>
             {providers[provider]} · {inputs[mode]} · {excluded.length} excluded
             projects
           </p>
           <p>
-            Send permitted text for this range and enable ongoing analysis of
-            the latest seven reporting days. Quota or charges may apply.
+            Confirm to send permitted text for this range. Each pending unit can
+            use one model call. The latest seven reporting days will be analyzed
+            automatically. Quota or charges may apply.
           </p>
           <div className="flex flex-wrap gap-1">
             <Button
@@ -409,6 +421,8 @@ function Journal({ subPath }: { subPath: string }) {
   const [error, setError] = useState(false);
   const [kind, date] = subPath.split("/");
   const request = useRef(0);
+  const navigation = useRef(navigate);
+  navigation.current = navigate;
   const refresh = useCallback(() => {
     const id = ++request.current;
     rpc
@@ -422,7 +436,7 @@ function Journal({ subPath }: { subPath: string }) {
           setPage(next);
           setError(false);
           if (!date)
-            navigate.toPluginPanel("journal", {
+            navigation.current.toPluginPanel("journal", {
               subPath: "day/" + next.report.date,
               replace: true,
             });
@@ -431,7 +445,7 @@ function Journal({ subPath }: { subPath: string }) {
           if (id === request.current) setError(true);
         },
       );
-  }, [date, kind, rpc, navigate]);
+  }, [date, kind, rpc]);
   useEffect(refresh, [refresh]);
   useRealtime("journal-changed", refresh);
   const read =

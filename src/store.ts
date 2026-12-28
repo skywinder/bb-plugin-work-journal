@@ -121,9 +121,9 @@ export class Store {
   available(e: Evidence) {
     return !!this.db
       .prepare(
-        "SELECT 1 FROM message JOIN source ON thread=id WHERE thread=? AND seq=? AND digest=? AND failed=0",
+        "SELECT 1 FROM message JOIN source ON thread=id WHERE thread=? AND seq=? AND digest=? AND kind=? AND failed=0",
       )
-      .get(e.thread, e.seq, e.digest);
+      .get(e.thread, e.seq, e.digest, e.kind);
   }
   archive(
     changed: { id: string; visibility: string; archivedAt: number | null }[],
