@@ -3,9 +3,70 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import plugin, { type Page } from "../server.ts";
-import { fixture, turn, clock, start } from "./fixture.ts";
+import { fixture, turn, thread, clock, start } from "./fixture.ts";
 import { setClock } from "../src/journal.ts";
 import { experimental_scanPublicSdkOnly } from "@get-bb/plugin-sdk/testing";
+
+test("local activity spans Sunday to Tuesday without rereading transcripts or altering recaps", async (t) => {
+  const day = 86400000;
+  t.mock.method(Date, "now", () => start + day + 1000);
+  const shop = thread("orders", "shop", start - day);
+  shop.title = "Correct totals";
+  const f = fixture(
+    turn(thread("old", "shop", start - 2 * day), start - 2 * day),
+    turn(shop, start - day),
+    turn(shop, start, 6, "automations"),
+    turn(thread("guide", "docs"), start + day),
+  );
+  t.after(() => f.harness.lifecycle.dispose());
+  const h = f.harness.behavior;
+  setClock(f.store, clock, start - 2 * day);
+  await plugin(f.bb);
+  await h.setSettings({ zone: "UTC" });
+  await h.runService("index").done;
+  await h.runSchedule("recap");
+  const before = await h.callRpc("journal_inbox", null);
+  assert.ok(f.store.unread().length);
+  const reads = { ...f.reads };
+  assert.ok(reads.timeline > 0);
+  const read = async () =>
+    (await h.callRpc("journal_page", {
+      weekly: false,
+      threeDays: true,
+    })) as Page;
+  const page = await read();
+  assert.equal(page.enabled, false);
+  assert.equal(page.analysis, null);
+  assert.deepEqual(
+    [page.report.from, page.report.to],
+    ["2026-12-20", "2026-12-22"],
+  );
+  assert.deepEqual(page.activity?.chart, {
+    "2026-12-20": 1,
+    "2026-12-21": 1,
+    "2026-12-22": 1,
+  });
+  assert.deepEqual(
+    page.activity?.conversations.map((c) => c.id),
+    ["guide", "orders"],
+  );
+  const orders = page.activity!.conversations[1];
+  assert.equal(orders.title, shop.title);
+  assert.deepEqual(
+    orders.entries.map((e) => [e.origin, e.request, e.result]),
+    [
+      ["Background", 7, 10],
+      ["Personal", 1, 4],
+    ],
+  );
+  assert.doesNotMatch(
+    JSON.stringify(page),
+    /Request-|Reply-|Progress-|attachment-private|private tool/,
+  );
+  assert.deepEqual((await read()).activity, page.activity);
+  assert.deepEqual(await h.callRpc("journal_inbox", null), before);
+  assert.deepEqual(f.reads, reads);
+});
 
 test("SDK lifecycle, daily command, read state, catch-up schedule and clearing", async (t) => {
   t.mock.method(Date, "now", () => start + 86400000);

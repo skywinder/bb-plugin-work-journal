@@ -17,11 +17,16 @@ Run `npm test` to exercise the SDK harness, temporary SQLite databases, syntheti
 
 ## Regression checks
 
+- The three-day test in [server.test.ts](../tests/server.test.ts) crosses a Sunday boundary, checks mixed origins and dated message references, and reads the panel twice. It checks that the second read preserves the inbox and neither read calls the timeline or message SDK. [app.test.tsx](../tests/app.test.tsx) covers the local landing page, search, filters, message navigation and unread state.
+
 - [Privacy tests](../tests/privacy.test.ts) follow a delegated request across issuance, the reporting day boundary and a retry, with unrelated intervening work in the sender thread. The tests check all three input modes and the loss of a sender. They also move a source into an excluded project before and after index refresh and verify that both direct and derived summaries stay out of prompts.
 - [Journal tests](../tests/journal.test.ts) cover mixed automation and personal origins, multiple parent goals, alerts after a successful delegate step, late progress without a final reply, final-only coverage and a supplement whose newer evidence disappears. [Frontend tests](../tests/app.test.tsx) cover the progress-only section and pending card.
 - On BB 0.52.1, an unread evening recap was observed in the selected thread header and the navigation badge. The observation took place after the scheduled minute, with analysis disabled. No transcript text was needed to verify the card.
 
 ## Local smoke checks
+
+- The 0.2.0 panel follows the [Plugin Guide](https://getbb.app/plugin-guide#surface-nav-panel). It uses the navigation panel for browsing, a thread header row for the selected conversation and BB navigation for individual messages. Controls use the host theme. Endpoint and secret configuration remain in BB settings.
+- With analysis disabled, the installed panel returned three reporting days of nonempty activity and thread titles. The [activity](../screenshots/activity.png), [day](../screenshots/day.png) and [week](../screenshots/week.png) captures use fictional page responses in a separate BB tab. They show the installed UI with synthetic activity and simulated assessments. A width check at 320, 390 and 1280 CSS pixels found no horizontal overflow in the activity report.
 
 - In the installed BB web client, Chrome displayed the journal at 1120, 390 and 320 CSS pixels. The report and expanded settings fit the available width. Switching to Week and selecting a chart day opened the expected dated route.
 - A separate browser check supplied fictional journal RPC responses to the installed frontend. The page showed the nine-goal week and 16 appearances. Selecting Sunday opened its three tasks and expanding a task exposed the evidence controls. The fixture never entered the live database. Badge and card delivery used the SDK harness. No live transcript was modified and no new BB thread was needed.

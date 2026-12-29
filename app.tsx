@@ -103,13 +103,14 @@ function Settings({ page, refresh }: { page: Page; refresh: () => void }) {
   const [message, setMessage] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { date, weekly } = page.report;
+  const { date, weekly, threeDays } = page.report;
   const selection = JSON.stringify([
     provider,
     mode,
     excluded,
     date,
     weekly,
+    threeDays,
     page.endpoint,
     page.model,
   ]);
@@ -119,6 +120,7 @@ function Settings({ page, refresh }: { page: Page; refresh: () => void }) {
   }, [
     date,
     weekly,
+    threeDays,
     provider,
     mode,
     excluded,
@@ -147,7 +149,7 @@ function Settings({ page, refresh }: { page: Page; refresh: () => void }) {
         selection,
         ...(await rpc.call("journal_preview", {
           options,
-          ...(period ? { period: { date, weekly } } : {}),
+          ...(period ? { period: { date, weekly, threeDays } } : {}),
         })),
       }),
     );
@@ -431,6 +433,7 @@ function Journal({ subPath }: { subPath: string }) {
     rpc
       .call("journal_page", {
         weekly: kind === "week",
+        threeDays: kind === "recent",
         ...(date ? { date } : {}),
       })
       .then(
@@ -438,11 +441,14 @@ function Journal({ subPath }: { subPath: string }) {
           if (id !== request.current) return;
           setPage(next);
           setError(false);
-          if (!date)
+          if (!date && kind !== "recent") {
+            const showActivity =
+              !kind && !next.days.length && !next.enabled && !next.paused;
             navigation.current.toPluginPanel("journal", {
-              subPath: "day/" + next.report.date,
+              subPath: showActivity ? "recent" : "day/" + next.report.date,
               replace: true,
             });
+          }
         },
         () => {
           if (id === request.current) setError(true);
@@ -454,15 +460,17 @@ function Journal({ subPath }: { subPath: string }) {
   const read =
     page &&
     !page.report.weekly &&
+    !page.report.threeDays &&
+    kind === "day" &&
     page.report.date === date &&
     page.days.includes(date);
   useEffect(() => {
     if (read)
       void rpc.call("journal_read", { day: date }).catch(() => setError(true));
   }, [rpc, date, read]);
-  function go(date: string, weekly = false) {
+  function go(date: string, weekly = false, threeDays = false) {
     navigate.toPluginPanel("journal", {
-      subPath: (weekly ? "week/" : "day/") + date,
+      subPath: (weekly ? "week/" : threeDays ? "recent/" : "day/") + date,
     });
   }
   if (error)
@@ -478,7 +486,30 @@ function Journal({ subPath }: { subPath: string }) {
   return (
     <div className="h-full overflow-y-auto p-3 text-sm text-foreground md:p-5">
       <main className="mx-auto w-full max-w-3xl space-y-4 pb-8">
-        <Settings key={String(page.paused)} page={page} refresh={refresh} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="font-semibold tracking-tight text-lg">Work Journal</h1>
+          <details className="group w-full" open={page.paused || undefined}>
+            <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+              {page.paused
+                ? "Indexing paused"
+                : page.running
+                  ? "Analyzing…"
+                  : page.error
+                    ? "Analysis pending"
+                    : page.enabled
+                      ? "Analysis enabled"
+                      : "Local only"}{" "}
+              · Journal settings
+            </summary>
+            <div className="mt-2">
+              <Settings
+                key={String(page.paused)}
+                page={page}
+                refresh={refresh}
+              />
+            </div>
+          </details>
+        </div>
         {page.days.length > 0 && (
           <div className="flex flex-wrap gap-1 text-xs">
             Unread{" "}
@@ -491,7 +522,7 @@ function Journal({ subPath }: { subPath: string }) {
         )}
         {!page.paused && (
           <Report
-            key={page.report.date + page.report.weekly}
+            key={page.report.date + page.report.weekly + page.report.threeDays}
             page={page}
             go={go}
             open={(id, messageSeq) => navigate.toThread(id, { messageSeq })}

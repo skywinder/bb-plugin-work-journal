@@ -91,6 +91,7 @@ export function turn(
 }
 export function fixture(...turns: ReturnType<typeof turn>[]) {
   const failures = new Set<string>();
+  const reads = { message: 0, timeline: 0 };
   const requests: { threadId: string; afterSeq?: number }[] = [];
   const list = [...new Map(turns.map((x) => [x.t.id, x.t])).values()];
   const rows = (id: string) =>
@@ -115,16 +116,19 @@ export function fixture(...turns: ReturnType<typeof turn>[]) {
           },
         },
         timeline: async (args) => {
+          reads.timeline++;
           if (failures.has(args.threadId)) throw Error("unavailable");
           return {
             rows: rows(args.threadId),
             timelinePage: { olderCursor: null },
           } as never;
         },
-        message: async ({ threadId, seq }) =>
-          ({
+        message: async ({ threadId, seq }) => {
+          reads.message++;
+          return {
             message: rows(threadId).find((r) => r.messageSeq === seq),
-          }) as never,
+          } as never;
+        },
         get: async ({ threadId }) =>
           list.find((t) => t.id === threadId) as never,
       },
@@ -134,5 +138,5 @@ export function fixture(...turns: ReturnType<typeof turn>[]) {
   const store = new Store(bb.storage.database());
   const sync = () =>
     syncAll(store, bb.sdk.threads, [clock], new AbortController().signal);
-  return { bb, harness, store, sync, failures, requests, list };
+  return { bb, harness, store, sync, failures, requests, list, reads };
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 import { fixture, turn, start, clock } from "./fixture.ts";
+import { activity } from "../src/activity.ts";
 import {
   defaults,
   inbox,
@@ -30,7 +31,7 @@ test("BB slots show the badge and selected card, navigate by date and message se
   t.after(() => dom.window.close());
   const { loadPluginApp, renderSlot } =
     await import("@get-bb/plugin-sdk/testing/app");
-  const { fireEvent } = await import("@testing-library/react");
+  const { fireEvent, within } = await import("@testing-library/react");
   const app = await loadPluginApp(() => import("../app.tsx"));
   const f = fixture(turn());
   t.after(() => f.harness.lifecycle.dispose());
@@ -168,4 +169,61 @@ test("BB slots show the badge and selected card, navigate by date and message se
   await progress.findByText(/After recap · 0 messages · 1 progress update/);
   await progress.findByText("Fix totals");
   progress.lifecycle.unmount();
+
+  const local = page(false);
+  local.report = view(
+    f.store,
+    date,
+    false,
+    { ...defaults, excluded: ["shop"] },
+    date,
+    true,
+  );
+  local.activity = activity(
+    f.store,
+    local.report,
+    new Map([["one", "Checkout totals"]]),
+    defaults,
+  );
+  const recentPanel = renderSlot(
+    nav,
+    { subPath: "recent/" + date },
+    {
+      rpc: { ...rpc, journal_page: () => local },
+    },
+  );
+  await recentPanel.findByText("Activity by project");
+  assert.match(recentPanel.container.textContent!, /Active threads by day/);
+  assert.doesNotMatch(recentPanel.container.textContent!, /0 tasks/);
+  fireEvent.click(recentPanel.getByText("Background"));
+  await recentPanel.findByText(/No matching threads/);
+  fireEvent.click(recentPanel.getByText("Personal"));
+  const search = recentPanel.getByLabelText("Find a project or thread");
+  fireEvent.change(search, { target: { value: "unknown project" } });
+  await recentPanel.findByText(/No matching threads/);
+  fireEvent.change(search, { target: { value: "CHECKOUT" } });
+  const projects = within(recentPanel.getByLabelText("Activity by project"));
+  fireEvent.click(await projects.findByText("Shop"));
+  fireEvent.click(projects.getAllByText("Checkout totals").at(-1)!);
+  fireEvent.click(projects.getByText("Request ↗"));
+  assert.match(
+    JSON.stringify(recentPanel.inspection.navigateCalls),
+    /messageSeq":1/,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(recentPanel.inspection.rpcCalls),
+    /journal_read|journal_start/,
+  );
+  recentPanel.lifecycle.unmount();
+
+  const home = renderSlot(
+    nav,
+    { subPath: "" },
+    {
+      rpc: { ...rpc, journal_page: () => ({ ...local, days: [] }) },
+    },
+  );
+  await home.findByText("Activity by project");
+  assert.match(JSON.stringify(home.inspection.navigateCalls), /"recent"/);
+  home.lifecycle.unmount();
 });

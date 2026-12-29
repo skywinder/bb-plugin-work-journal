@@ -234,18 +234,19 @@ export function view(
   weekly: boolean,
   opts: Options,
   today: string,
+  threeDays = false,
 ) {
   const mondayDate = monday(date),
     sunday = add(mondayDate, 6);
-  const from = weekly ? mondayDate : date,
+  const from = weekly ? mondayDate : threeDays ? add(date, -2) : date,
     to = weekly ? sunday : date;
-  const issued = weekly ? undefined : store.report<Snapshot>(date);
+  const issued = weekly || threeDays ? undefined : store.report<Snapshot>(date);
   const live = snapshot(store, from, to, opts);
   const saved = issued?.body ?? live;
   // A later assessment can disappear, become excluded or be invalidated
   // by edits. Only current, supported evidence can change the Now label.
   let latest: Observation[] = [];
-  if (!weekly && (saved.facts.length || live.facts.length)) {
+  if (!weekly && !threeDays && (saved.facts.length || live.facts.length)) {
     const current = period(store, date, "9999-12-31", opts);
     const pending = new Set(current.pending.map((u) => u.id));
     latest = current.assessedUnits
@@ -254,7 +255,9 @@ export function view(
       .filter((o) => o.evidence.every((e) => store.available(e)));
   }
   const chart = aggregate(
-    weekly ? live.facts : snapshot(store, mondayDate, sunday, opts).facts,
+    weekly || threeDays
+      ? live.facts
+      : snapshot(store, mondayDate, sunday, opts).facts,
   ).chart;
   const after = issued
     ? live.facts.filter((item) => item.at > issued.issued)
@@ -294,21 +297,26 @@ export function view(
     from,
     to,
     weekly,
+    threeDays,
     today,
     chart,
     group,
     recurring,
-    kind: weekly
-      ? today >= from && today <= to
-        ? "Week so far"
-        : "Weekly review"
-      : issued
-        ? issued.body.reconstructed
-          ? "Reconstructed"
-          : "Evening recap"
-        : date < today
-          ? "Reconstructed"
-          : "Day so far",
+    kind: threeDays
+      ? date === today
+        ? "Last 3 days"
+        : "3-day review"
+      : weekly
+        ? today >= from && today <= to
+          ? "Week so far"
+          : "Weekly review"
+        : issued
+          ? issued.body.reconstructed
+            ? "Reconstructed"
+            : "Evening recap"
+          : date < today
+            ? "Reconstructed"
+            : "Day so far",
     clock: issued?.body.clock ?? currentEra(store),
     issued: issued?.issued ?? null,
     stats: saved.stats,

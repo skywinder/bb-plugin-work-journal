@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes } from "react";
+import { ActivityPanel } from "./activity-panel.tsx";
 import type { Page } from "../server.ts";
 import { add, monday } from "./dates.ts";
 import type { View } from "./journal.ts";
@@ -36,7 +37,7 @@ export const plural = (n: number, s: string) =>
 type Task = View["group"]["tasks"][number];
 type Props = {
   page: Page;
-  go: (date: string, weekly?: boolean) => void;
+  go: (date: string, weekly?: boolean, threeDays?: boolean) => void;
   open: (thread: string, seq: number) => void;
 };
 function Evidence({
@@ -234,8 +235,22 @@ function Group({
 export function Report({ page, go, open }: Props) {
   const v = page.report;
   const { stats: s, coverage: c, group: g, weekly, date } = v;
-  const days = Array.from({ length: 7 }, (_, i) => add(monday(date), i));
-  const highest = Math.max(1, ...Object.values(v.chart));
+  const recent = v.threeDays;
+  const range = weekly || recent;
+  const days = Array.from({ length: recent ? 3 : 7 }, (_, i) =>
+    add(recent ? v.from : monday(date), i),
+  );
+  const local = !g.tasks.length && !!page.activity;
+  const chart = local ? page.activity!.chart : v.chart;
+  const highest = Math.max(1, ...Object.values(chart));
+  const hasOutcomes = !!(
+    g.tasks.length ||
+    g.background.length ||
+    g.unassigned.length
+  );
+  const projectCount = new Set(
+    page.activity?.conversations.map((t) => t.project),
+  ).size;
   const score = Object.entries(g.statuses)
     .filter(([, n]) => n)
     .map(([label, n]) => n + " " + label.toLowerCase());
@@ -246,7 +261,9 @@ export function Report({ page, go, open }: Props) {
         <div className="flex flex-wrap items-center gap-1">
           <Button
             aria-label="Previous period"
-            onClick={() => go(add(date, weekly ? -7 : -1), weekly)}
+            onClick={() =>
+              go(add(date, weekly ? -7 : recent ? -3 : -1), weekly, recent)
+            }
           >
             ←
           </Button>
@@ -259,102 +276,151 @@ export function Report({ page, go, open }: Props) {
             aria-label="Reporting date"
             onChange={(e) => {
               if (e.target.value && e.target.validity.valid)
-                go(e.target.value, weekly);
+                go(e.target.value, weekly, recent);
             }}
           />
           <Button
             aria-label="Next period"
-            onClick={() => go(add(date, weekly ? 7 : 1), weekly)}
+            onClick={() =>
+              go(add(date, weekly ? 7 : recent ? 3 : 1), weekly, recent)
+            }
           >
             →
           </Button>
           <Button onClick={() => go(v.today)}>Today</Button>
         </div>
         <div role="group" aria-label="Time period" className="flex gap-1">
-          <Button aria-pressed={!weekly} onClick={() => go(date)}>
+          <Button aria-pressed={!range} onClick={() => go(date)}>
             Day
+          </Button>
+          <Button
+            aria-pressed={recent}
+            onClick={() => go(v.today, false, true)}
+          >
+            Last 3 days
           </Button>
           <Button aria-pressed={weekly} onClick={() => go(date, true)}>
             Week
           </Button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-muted/30 p-4">
         <div className="min-w-0 flex-1 basis-60" aria-live="polite">
           <p className={muted}>
-            {v.kind}
-            {v.issued ? " · " + v.clock.recap : ""} · {v.clock.zone}
+            {local && v.issued
+              ? "Full reporting day"
+              : v.kind + (v.issued ? " · " + v.clock.recap : "")}{" "}
+            · {v.clock.zone}
           </p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight">
-            {weekly
+            {range
               ? dateLabel(v.from) + " – " + dateLabel(v.to)
               : dateLabel(date, true)}
           </h1>
           <p className="mt-2 text-sm">
-            {s.eligible > s.analyzed && !g.tasks.length
-              ? "Analysis pending"
-              : [plural(g.tasks.length, "task"), ...score].join(" · ")}
+            {g.tasks.length
+              ? [plural(g.tasks.length, "task"), ...score].join(" · ")
+              : plural(projectCount, "project") +
+                " · " +
+                plural(c.threads, "active thread")}
           </p>
           <p className={"mt-1 " + muted}>
             {g.tasks.length
-              ? plural(new Set(g.tasks.map((t) => t.primary)).size, "project")
-              : plural(s.threads, "active thread") +
+              ? plural(new Set(g.tasks.map((t) => t.primary)).size, "project") +
+                (range ? " · " + g.appearances + " daily appearances" : "")
+              : plural(c.requests + c.replies, "message") +
                 " · " +
-                plural(s.requests + s.replies, "message")}
-            {weekly && g.tasks.length
-              ? " · " + g.appearances + " daily appearances"
-              : ""}
+                plural(c.runs, "automation run")}
           </p>
         </div>
-        <div
-          role="group"
-          aria-label="Tasks by day"
-          className="grid w-full max-w-64 grid-cols-7 gap-1"
-        >
-          {days.map((d, i) => {
-            const count = v.chart[d] ?? 0;
-            return (
-              <button
-                type="button"
-                key={d}
-                aria-label={dateLabel(d, true) + ", " + plural(count, "task")}
-                aria-pressed={!weekly && date === d}
-                onClick={() => go(d)}
-                className="flex cursor-pointer flex-col items-center gap-1 rounded-md py-1 text-xs tabular-nums hover:bg-state-hover aria-pressed:bg-muted"
-              >
-                <b>{count}</b>
-                <span className="flex h-11 items-end">
-                  <span
-                    className={
-                      "block w-3 rounded-sm bg-foreground " +
-                      (weekly || date === d ? "" : "opacity-40")
+        <div className="min-w-0 w-full max-w-64">
+          <p className="mb-1 text-xs font-semibold">
+            {local ? "Active threads by day" : "Tasks by day"}
+          </p>
+          <div
+            role="group"
+            aria-label={local ? "Active threads by day" : "Tasks by day"}
+            className={
+              "grid w-full gap-1 " + (recent ? "grid-cols-3" : "grid-cols-7")
+            }
+          >
+            {days.map((d, i) => {
+              const count = chart[d] ?? 0;
+              return (
+                <button
+                  type="button"
+                  key={d}
+                  aria-label={
+                    dateLabel(d, true) +
+                    ", " +
+                    plural(count, local ? "active thread" : "task")
+                  }
+                  aria-pressed={!range && date === d}
+                  onClick={() => go(d)}
+                  className="flex cursor-pointer flex-col items-center gap-1 rounded-md py-1 text-xs tabular-nums hover:bg-state-hover aria-pressed:bg-muted"
+                >
+                  <b>{count}</b>
+                  <span className="flex h-11 items-end">
+                    <span
+                      className={
+                        "block w-4 rounded-sm bg-[#0d9488] " +
+                        (range || date === d ? "" : "opacity-40")
+                      }
+                      style={{ height: Math.max(2, (44 * count) / highest) }}
+                    />
+                  </span>
+                  <span className={muted}>
+                    {
+                      ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][
+                        recent
+                          ? (new Date(d + "T12:00Z").getUTCDay() + 6) % 7
+                          : i
+                      ]
                     }
-                    style={{ height: Math.max(2, (44 * count) / highest) }}
-                  />
-                </span>
-                <span className={muted}>
-                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i]}
-                </span>
-              </button>
-            );
-          })}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
-      {weekly && <Findings group={g} recurring={v.recurring} />}
-      <div>
-        <h2 className="font-semibold">Personal</h2>
+      {recent && (
         <p className={muted}>
-          {g.tasks.length
-            ? "Expand a task for evidence"
-            : "No assessed personal tasks for this period."}
-          {c.eligible > c.analyzed &&
-            " · " + (c.eligible - c.analyzed) + " pending"}
+          Reporting days start at {v.clock.cutoff} in {v.clock.zone}. Choose a
+          bar to open that day.
         </p>
-      </div>
-      <Group section={g} open={open} names={names} runs={s.runs} />
+      )}
+      {!hasOutcomes && <ActivityPanel page={page} open={open} />}
+      {!hasOutcomes && (
+        <p className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+          {!c.threads && !c.progress
+            ? "No indexed messages for this period. Try Last 3 days or another date."
+            : page.enabled
+              ? "Analysis pending. You can browse the local activity above."
+              : "Task summaries are off. Choose a provider and review exclusions in Journal settings to analyze your work."}
+        </p>
+      )}
+      {weekly && hasOutcomes && <Findings group={g} recurring={v.recurring} />}
+      {hasOutcomes && (
+        <>
+          {" "}
+          <div>
+            <h2 className="font-semibold">Personal</h2>
+            <p className={muted}>
+              {g.tasks.length
+                ? "Expand a task for evidence"
+                : "No assessed personal tasks for this period."}
+              {c.eligible > c.analyzed &&
+                " · " + (c.eligible - c.analyzed) + " pending"}
+            </p>
+          </div>
+          <Group section={g} open={open} names={names} runs={s.runs} />{" "}
+        </>
+      )}
       <section className="space-y-1 rounded-lg bg-muted/50 p-3 text-xs">
         <p>
-          <strong>BB activity</strong> · {plural(s.threads, "active thread")} ·{" "}
+          <strong>BB activity{v.issued ? " at " + v.clock.recap : ""}</strong> ·{" "}
+          {plural(s.threads, "active thread")} ·{" "}
           {plural(s.requests + s.replies, "message")}
         </p>
         <p className={muted}>
@@ -388,6 +454,7 @@ export function Report({ page, go, open }: Props) {
           <Group section={v.after} names={names} open={open} />
         </section>
       )}
+      {hasOutcomes && <ActivityPanel page={page} open={open} />}
       <details className="space-y-2 border-t border-border pt-3 text-xs">
         <summary className="cursor-pointer">
           <b>Coverage</b> · Partial · {c.analyzed} of {c.eligible} eligible

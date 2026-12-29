@@ -1,9 +1,15 @@
 {
   "name": "bb-plugin-work-journal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "keywords": [
-    "bb-plugin"
+    "bb-plugin",
+    "activity",
+    "daily-recap",
+    "weekly-review",
+    "project-history",
+    "productivity",
+    "retrospective"
   ],
   "engines": {
     "bb": ">=0.52",
@@ -11,7 +17,7 @@
   },
   "bb": {
     "name": "Work Journal",
-    "description": "Review daily progress and weekly outcomes across BB projects with links to the original messages.",
+    "description": "See what you worked on across projects, open the original messages and review your week by goal.",
     "branding": {
       "icon": "BookOpen"
     },
@@ -63,5 +69,20 @@
     "test": "tsx --test tests/*.test.ts*",
     "typecheck": "tsc",
     "build": "bb plugin build"
+  },
+  "bbMarketplace": {
+    "category": "tasks-and-workflows",
+    "secondaryCategories": [
+      "memory-and-context"
+    ],
+    "screenshots": [
+      "./screenshots/activity.png",
+      "./screenshots/week.png",
+      "./screenshots/day.png"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skywinder/bb-plugin-work-journal.git"
   }
 }

@@ -252,6 +252,7 @@ export async function syncAll(
   signal: AbortSignal,
   progress = () => {},
   changed = new Set<string>(),
+  titles?: Map<string, string>,
 ) {
   const inventory = new Map<string, Thread>();
   store.put("scanning", true);
@@ -288,6 +289,16 @@ export async function syncAll(
       }
       signal.throwIfAborted();
       for (const id of ids) if (!inventory.has(id)) store.forget(id);
+    }
+    if (titles) {
+      titles.clear();
+      for (const t of inventory.values()) {
+        if (t.visibility === "visible" && t.deletedAt == null)
+          titles.set(
+            t.id,
+            (t.title || t.titleFallback || "Untitled thread").slice(0, 180),
+          );
+      }
     }
     const rebuild = store.get<number>("readerVersion", 0) !== 3;
     let count = 0;

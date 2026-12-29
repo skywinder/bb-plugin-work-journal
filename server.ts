@@ -18,10 +18,15 @@ import {
   type View,
 } from "./src/journal.ts";
 import { type Era, add, monday, reportingDay } from "./src/dates.ts";
+import { activity, type Activity } from "./src/activity.ts";
 import { formatReport } from "./src/cli.ts";
 
 const date = z.iso.date().refine((d) => d >= "1970-01-05" && d <= "9998-12-31");
-const periodInput = z.object({ date: date.optional(), weekly: z.boolean() });
+const periodInput = z.object({
+  date: date.optional(),
+  weekly: z.boolean(),
+  threeDays: z.boolean().optional(),
+});
 const selection = z.object({ options, period: periodInput.optional() });
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm");
 const zone = z
@@ -38,6 +43,7 @@ const zone = z
 const cardSchema = z.custom<ReturnType<typeof inbox> & { thread: string }>();
 export type Page = {
   report: View;
+  activity?: Activity | null;
   projects: Record<string, string>;
   days: string[];
   analysis: Options | null;
@@ -173,6 +179,7 @@ export default async function plugin(bb: BbPluginApi) {
         count: number;
       }
     | undefined;
+  const titles = new Map<string, string>();
   let dirty = true;
   let changed = new Set<string>();
   const notify = () => {
@@ -253,7 +260,15 @@ export default async function plugin(bb: BbPluginApi) {
       .catch(() => {})
       .then(async () => {
         if (signal.aborted) return;
-        await syncAll(store, bb.sdk.threads, eras(), signal, notify, queued);
+        await syncAll(
+          store,
+          bb.sdk.threads,
+          eras(),
+          signal,
+          notify,
+          queued,
+          titles,
+        );
         if (signal.aborted) return;
         issue();
         const opts = analysis();
@@ -315,21 +330,23 @@ export default async function plugin(bb: BbPluginApi) {
     dirty = true;
   });
   bb.events.on("thread.deleted", ({ thread }) => {
+    titles.delete(thread.id);
     store.forget(thread.id);
     dirty = true;
     notify();
   });
 
   bb.rpc.register(rpcContract, {
-    journal_page: ({ date, weekly }) => {
+    journal_page: ({ date, weekly, threeDays }) => {
       const now = today();
       const days = store.unread();
       const report = view(
         store,
-        date ?? days[0] ?? now,
+        date ?? (threeDays ? now : days[0]) ?? now,
         weekly,
         preferences(),
         now,
+        !weekly && !!threeDays,
       );
       if (paused()) report.clock = { ...clock(), since: 0 };
       const names = projects();
@@ -340,6 +357,9 @@ export default async function plugin(bb: BbPluginApi) {
         names[id] ??= id;
       return {
         report,
+        activity: paused()
+          ? null
+          : activity(store, report, titles, preferences()),
         projects: names,
         days,
         analysis: analysis(),
@@ -372,7 +392,7 @@ export default async function plugin(bb: BbPluginApi) {
       const d = period?.date ?? today();
       const range = period
         ? {
-            from: period.weekly ? monday(d) : d,
+            from: period.weekly ? monday(d) : period.threeDays ? add(d, -2) : d,
             to: period.weekly ? add(monday(d), 6) : d,
           }
         : recent(today());
@@ -429,6 +449,7 @@ export default async function plugin(bb: BbPluginApi) {
       halt();
       generation = new AbortController();
       changed.clear();
+      titles.clear();
       store.clear();
       store.put("paused", true);
       notify();
