@@ -203,6 +203,15 @@ function Group({
           </section>
         );
       })}
+      {section.unassigned?.length > 0 && (
+        <section>
+          <h3 className="font-semibold">Unmatched delegated work</h3>
+          <p className={muted}>
+            Excluded from task totals until linked to a goal.
+          </p>
+          {section.unassigned.map(evidence)}
+        </section>
+      )}
       {(runs != null || section.background.length > 0) && (
         <section>
           <h2 className="mb-2 font-semibold">
@@ -362,18 +371,19 @@ export function Report({ page, go, open }: Props) {
             : ""}
         </p>
       </section>
-      {(v.supplement.tasks.length > 0 ||
-        v.supplement.background.length > 0) && (
+      {v.hasSupplement && (
         <section className="space-y-3">
           <h2 className="font-semibold">Analysis supplement</h2>
           <p className={muted}>Earlier work assessed after the recap</p>
           <Group section={v.supplement} names={names} open={open} />
         </section>
       )}
-      {!!v.afterMessages && (
+      {v.hasAfter && (
         <section className="space-y-3">
           <h2 className="font-semibold">
             After recap · {plural(v.afterMessages, "message")}
+            {v.afterProgress > 0 &&
+              " · " + plural(v.afterProgress, "progress update")}
           </h2>
           <Group section={v.after} names={names} open={open} />
         </section>
@@ -392,6 +402,8 @@ export function Report({ page, go, open }: Props) {
         <p>
           {c.eligible - c.analyzed} pending · {c.excluded} excluded ·{" "}
           {c.unknown} unknown origin
+          {c.waiting > 0 &&
+            " · " + c.waiting + " without a final reply in this period"}
         </p>
         <p>
           {c.indexed} visible threads indexed

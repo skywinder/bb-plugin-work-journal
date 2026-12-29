@@ -34,6 +34,10 @@ export function formatReport(v: View, projects: Record<string, string>) {
       sources.join(" · ")
     );
   };
+  const unmatched = (items: typeof group.unassigned) =>
+    items.length
+      ? ["Unmatched delegated work · excluded from totals", ...items.map(row)]
+      : [];
   const breakdown = Object.entries(group.statuses)
     .filter(([, n]) => n)
     .map(([status, n]) => n + " " + status)
@@ -63,19 +67,30 @@ export function formatReport(v: View, projects: Record<string, string>) {
         ]
       : []),
     ...group.tasks.map(row),
+    ...unmatched(group.unassigned),
     "Background · " + s.runs + " observed runs",
     ...group.background.map(row),
-    ...(v.supplement.tasks.length || v.supplement.background.length
+    ...(v.hasSupplement
       ? [
           "Analysis supplement",
           ...v.supplement.tasks.map(row),
+          ...unmatched(v.supplement.unassigned),
           ...v.supplement.background.map(row),
         ]
       : []),
-    ...(v.afterMessages
+    ...(v.hasAfter
       ? [
-          "After recap · " + v.afterMessages + " messages",
+          "After recap · " +
+            v.afterMessages +
+            " messages" +
+            (v.afterProgress
+              ? " · " +
+                v.afterProgress +
+                " progress update" +
+                (v.afterProgress === 1 ? "" : "s")
+              : ""),
           ...v.after.tasks.map(row),
+          ...unmatched(v.after.unassigned),
           ...v.after.background.map(row),
         ]
       : []),
@@ -102,6 +117,9 @@ export function formatReport(v: View, projects: Record<string, string>) {
       " excluded · " +
       c.failed +
       " failed reads" +
+      (c.waiting
+        ? " · " + c.waiting + " without a final reply in this period"
+        : "") +
       (c.analyzed < c.eligible ? " · Analysis pending" : ""),
   ].join("\n");
 }

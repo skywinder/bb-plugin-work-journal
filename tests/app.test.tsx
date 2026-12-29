@@ -131,4 +131,41 @@ test("BB slots show the badge and selected card, navigate by date and message se
     /day\/2026-12-22/,
   );
   week.lifecycle.unmount();
+
+  const pendingCard = renderSlot(
+    header,
+    { ...props, threadId: "selected" },
+    {
+      rpc: {
+        ...rpc,
+        journal_inbox: () => ({
+          ...info,
+          card: {
+            ...info.card!,
+            count: 0,
+            summary: "",
+            stats: { ...info.card!.stats, analyzed: 0 },
+          },
+        }),
+      },
+    },
+  );
+  await pendingCard.findByText("Analysis pending");
+  assert.match(pendingCard.container.textContent!, /2 messages/);
+  assert.doesNotMatch(pendingCard.container.textContent!, /0 tasks/);
+  pendingCard.lifecycle.unmount();
+
+  const late = page(false);
+  late.report.afterProgress = 1;
+  late.report.hasAfter = true;
+  late.report.after = late.report.group;
+  late.report.group = late.report.supplement;
+  const progress = renderSlot(
+    nav,
+    { subPath: "day/" + date },
+    { rpc: { ...rpc, journal_page: () => late } },
+  );
+  await progress.findByText(/After recap · 0 messages · 1 progress update/);
+  await progress.findByText("Fix totals");
+  progress.lifecycle.unmount();
 });

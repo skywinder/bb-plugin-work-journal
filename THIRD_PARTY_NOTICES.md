@@ -13,7 +13,7 @@ Work Journal is an independent implementation. The BB scaffold supplied the pack
 
 See [research notes](docs/BB-work-journal-research.md) for the source files and comparison. The lockfile records development dependencies. BB provides React, the SDK runtime and SQLite. The server build includes Zod. BB generates the stylesheet using Tailwind CSS.
 
-## BB Plugin SDK 0.6.255
+## BB Plugin SDK 0.6.343
 
 ```text
 MIT License

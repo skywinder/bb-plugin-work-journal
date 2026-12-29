@@ -222,3 +222,188 @@ test("a routed delegate can finish before its parent and both keep one identity 
   assert.equal(report.group.tasks[0].evidence.length, 4);
   assert.equal(report.stats.unknown, 0);
 });
+
+test("late personal work stays with the request when an automation starts in the same parent", async (t) => {
+  const parent = turn();
+  const child = turn(
+    thread("child", "docs"),
+    start + 1000,
+    0,
+    undefined,
+    "one",
+  );
+  child.reply.createdAt = at("21T23:30");
+  const f = fixture(
+    parent,
+    child,
+    turn(parent.t, start + 2000, 6, "automations"),
+  );
+  t.after(() => f.harness.lifecycle.dispose());
+  setClock(f.store, clock, start);
+  await f.sync();
+  reconcile(f.store, at("21T22:00"), defaults);
+  await run(f, recent(day), async (p) => reply(p));
+  const v = view(f.store, day, false, defaults, day);
+  assert.equal(v.after.tasks.length, 1);
+  assert.equal(v.after.background.length, 0);
+  assert.equal(v.coverage.runs, 1);
+  assert.equal(v.after.tasks[0].primary, "shop");
+});
+
+test("final-only coverage waits for executable input and links across the split", async (t) => {
+  const a = turn();
+  a.reply.createdAt = at("21T23:30");
+  const f = fixture(a);
+  t.after(() => f.harness.lifecycle.dispose());
+  const o = { ...defaults, mode: "final" as const };
+  setClock(f.store, clock, start);
+  await f.sync();
+  reconcile(f.store, at("21T22:00"), o);
+  const date = () => view(f.store, day, false, o, day);
+  assert.equal(date().stats.waiting, 1);
+  assert.equal(date().stats.eligible, 0);
+  assert.deepEqual(preview(f.store, recent(day), o), {
+    eligible: 1,
+    excluded: 0,
+    pending: 1,
+  });
+  let calls = 0;
+  const send = async (p: string) => {
+    calls++;
+    assert.doesNotMatch(p, /Request-one|Progress-one/);
+    return reply(p);
+  };
+  for (let i = 0; i < 2; i++)
+    await processRange(f.store, f.bb.sdk.threads, recent(day), o, send, signal);
+  const v = date();
+  assert.equal(calls, 1);
+  assert.deepEqual(
+    [v.coverage.analyzed, v.coverage.eligible, v.coverage.waiting],
+    [1, 1, 0],
+  );
+  assert.deepEqual(
+    v.after.tasks[0].evidence.map((e) => [e.kind, e.seq, e.available]),
+    [
+      ["Request", 1, true],
+      ["Result", 4, true],
+    ],
+  );
+});
+
+test("progress alone appears after recap without incrementing the message count", async (t) => {
+  const { formatReport } = await import("../src/cli.ts");
+  const a = turn();
+  assert.ok("createdAt" in a.rows[1]);
+  a.rows[1].createdAt = at("21T23:30");
+  a.reply.createdAt = at("22T05:00");
+  const f = fixture(a);
+  t.after(() => f.harness.lifecycle.dispose());
+  const o = { ...defaults, mode: "progress" as const };
+  setClock(f.store, clock, start);
+  await f.sync();
+  reconcile(f.store, at("21T22:00"), o);
+  await processRange(
+    f.store,
+    f.bb.sdk.threads,
+    recent(day),
+    o,
+    async (p) => reply(p),
+    signal,
+  );
+  const v = view(f.store, day, false, o, day);
+  assert.deepEqual(
+    [v.afterMessages, v.afterProgress, v.after.tasks.length],
+    [0, 1, 1],
+  );
+  assert.match(
+    formatReport(v, {}),
+    /After recap · 0 messages · 1 progress update[\s\S]*Site checked/,
+  );
+});
+
+test("a supplement without original tasks has Now until the new source disappears", async (t) => {
+  const f = fixture(turn(), turn(thread("second"), at("22T14:00")));
+  t.after(() => f.harness.lifecycle.dispose());
+  setClock(f.store, clock, start);
+  await f.sync();
+  reconcile(f.store, at("21T22:00"), defaults);
+  const saved = f.store.report(day);
+  const next = add(day, 1);
+  await run(f, recent(day), async (p) => reply(p));
+  await run(f, { from: next, to: next }, async (p) =>
+    reply(p, "Blocked", "g0"),
+  );
+  const read = () =>
+    view(f.store, day, false, defaults, next).supplement.tasks[0];
+  assert.equal(read().now, "Blocked");
+  f.store.forget("second");
+  assert.equal(read().now, undefined);
+  assert.equal(read().status, "Completed");
+  assert.deepEqual(f.store.report(day), saved);
+});
+
+test("an unmatched delegate cannot replace the first of two independent goals", async (t) => {
+  const f = fixture(
+    turn(),
+    turn(thread("b", "docs"), start + 1000, 0, undefined, "one"),
+    turn(thread("c", "docs"), start + 2000, 0, undefined, "one"),
+  );
+  t.after(() => f.harness.lifecycle.dispose());
+  setClock(f.store, clock, start);
+  await f.sync();
+  await run(f, recent(day), async (p) => {
+    const title = p.includes("Request-b") ? "Update guide" : "Unclear step";
+    const base = JSON.parse(reply(p)).tasks[0];
+    return JSON.stringify({
+      tasks: p.includes("Request-one")
+        ? ["Fix tax", "Update guide"].map((title) => ({
+            ...base,
+            title,
+            status: "In progress",
+          }))
+        : [{ ...base, title }],
+    });
+  });
+  const v = view(f.store, day, true, defaults, day).group;
+  assert.deepEqual(
+    v.tasks.map((t) => t.title),
+    ["Fix tax", "Update guide"],
+  );
+  assert.deepEqual(
+    v.tasks.map((t) => t.evidence.length),
+    [2, 4],
+  );
+  assert.equal(v.unassigned[0].title, "Unclear step");
+  assert.equal(v.appearances, 2);
+});
+
+test("a successful delegated step cannot dismiss the automation alert", async (t) => {
+  const f = fixture(
+    turn(thread("bot"), start, 0, "automations"),
+    turn(thread("step"), start + 1000, 0, undefined, "bot"),
+  );
+  t.after(() => f.harness.lifecycle.dispose());
+  setClock(f.store, clock, start);
+  await f.sync();
+  await run(f, recent(day), async (p) => {
+    const child = p.includes("Request-step");
+    const item = JSON.parse(reply(p, child ? "Completed" : "Blocked")).tasks[0];
+    return JSON.stringify({
+      tasks: [
+        {
+          ...item,
+          attention: !child,
+          title: child ? "Check complete" : "Outage",
+        },
+      ],
+    });
+  });
+  const v = view(f.store, day, true, defaults, day);
+  assert.equal(v.stats.runs, 1);
+  assert.equal(v.group.background.length, 1);
+  const [task] = v.group.background;
+  assert.deepEqual(
+    [task.title, task.attention, task.status, task.evidence.length],
+    ["Outage", true, "Blocked", 4],
+  );
+});

@@ -1,12 +1,9 @@
 import { z } from "zod";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { type Message, type Store } from "./store.ts";
-import {
-  aggregate,
-  statuses,
-  type Observation,
-  type Evidence,
-} from "./goals.ts";
+import { statuses, type Observation, type Evidence } from "./goals.ts";
+import { supportsUnplanned } from "./planning.ts";
+import { contextFor } from "./context.ts";
 import { digest } from "./history.ts";
 import { type Options, type Send } from "./providers.ts";
 
@@ -20,20 +17,23 @@ export type Unit = {
   version: string;
   excluded: boolean;
   unknown: boolean;
+  waitingForResult: boolean;
   at: number;
   chain: Message[];
 };
-function lineage(store: Store, m: Message) {
-  const chain = [m];
-  while (m.origin === "delegate" && m.sender && chain.length < 16) {
-    const parent = store.db
-      .prepare(
-        "SELECT * FROM message WHERE kind='Request' AND thread=? AND at<=? ORDER BY at DESC,seq DESC LIMIT 1",
-      )
-      .get(m.sender, m.at) as Message | undefined;
+// Resolve each hop at the time of its original request, even for a retry,
+// a new reporting day, or the result-only half of a split turn.
+function lineage(store: Store, message: Message) {
+  const original = store.originalRequest(message.request);
+  if (!original) return [];
+  const chain = [original];
+  let anchor = original;
+  while (anchor.origin === "delegate" && anchor.sender && chain.length < 16) {
+    const request = store.precedingRequest(anchor.sender, anchor.at);
+    const parent = request && store.originalRequest(request);
     if (!parent || chain.some((p) => p.thread === parent.thread)) break;
     chain.push(parent);
-    m = parent;
+    anchor = parent;
   }
   return chain;
 }
@@ -52,10 +52,12 @@ export function units(store: Store, rows: Message[], opts: Options) {
     .map(([id, messages]): Unit => {
       const m = messages[0];
       const chain = lineage(store, m);
-      const root = chain.at(-1)!;
+      const root = chain.at(-1) ?? m;
       const run = root.origin === "automations" ? root.request : null;
-      const excluded = chain.some((p) => opts.excluded.includes(p.project));
-      const unknown = root.origin !== "user" && !run;
+      const excluded =
+        opts.excluded.includes(m.project) ||
+        chain.some((p) => opts.excluded.includes(p.project));
+      const unknown = !chain.length || (root.origin !== "user" && !run);
       const version = digest(JSON.stringify([messages, chain]));
       return {
         id,
@@ -67,6 +69,8 @@ export function units(store: Store, rows: Message[], opts: Options) {
         version,
         excluded,
         unknown,
+        waitingForResult:
+          opts.mode === "final" && !messages.some((m) => m.kind === "Result"),
         at: messages.at(-1)!.at,
         chain,
       };
@@ -74,7 +78,8 @@ export function units(store: Store, rows: Message[], opts: Options) {
     .sort((a, b) => a.at - b.at);
 }
 
-export const eligible = (u: Unit) => !u.excluded && !u.unknown;
+export const eligible = (u: Unit) =>
+  !u.excluded && !u.unknown && !u.waitingForResult;
 export const policyId = (opts: Options) =>
   digest(JSON.stringify([opts.provider, opts.mode, [...opts.excluded].sort()]));
 const output = z.object({
@@ -115,35 +120,6 @@ function links(text: string) {
     })
     .slice(0, 5);
 }
-function candidates(store: Store, u: Unit, policy: string, inputs: Input[]) {
-  const rows = store.db
-    .prepare(
-      "SELECT observations FROM assessment WHERE policy=? AND day<=? ORDER BY created DESC LIMIT 500",
-    )
-    .pluck()
-    .all(policy, u.day) as string[];
-  const facts = rows
-    .flatMap((row) => JSON.parse(row) as Observation[])
-    .filter(
-      (t) =>
-        t.run === u.run &&
-        t.at <= u.at &&
-        t.evidence.every((e) => store.available(e)),
-    );
-  const tasks = aggregate(facts).tasks;
-  const text = inputs
-    .map((i) => i.text)
-    .join(" ")
-    .toLowerCase();
-  const score = (t: Observation) =>
-    Number(t.evidence.some((e) => u.chain.some((m) => m.thread === e.thread))) *
-      20 +
-    t.title
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((w) => w.length > 3 && text.includes(w)).length;
-  return tasks.sort((a, b) => score(b) - score(a) || b.at - a.at).slice(0, 32);
-}
 export async function analyze(
   store: Store,
   threads: Threads,
@@ -171,6 +147,8 @@ export async function analyze(
       !live ||
       !("projectId" in live) ||
       live.projectId !== source.project ||
+      live.parentThreadId !== store.source(source.thread)?.parent ||
+      !store.available(source) ||
       live.visibility !== "visible" ||
       live.deletedAt != null ||
       opts.excluded.includes(live.projectId)
@@ -185,10 +163,7 @@ export async function analyze(
       : [permitted[0], ...permitted.slice(-23)];
   for (const m of selected) {
     signal.throwIfAborted();
-    if (
-      opts.excluded.includes(m.project) ||
-      !store.available({ ...m, links: [] })
-    )
+    if (opts.excluded.includes(m.project) || !store.available(m))
       throw Error("Unavailable");
     const { message } = await threads.message({
       threadId: m.thread,
@@ -223,7 +198,24 @@ export async function analyze(
     });
   }
   signal.throwIfAborted();
-  const context = candidates(store, u, policy, inputs);
+  const { tasks: context, sources } = await contextFor(
+    store,
+    threads,
+    u,
+    policy,
+    opts.excluded,
+    inputs
+      .map((m) => m.text)
+      .join(" ")
+      .toLowerCase(),
+    signal,
+  );
+  if (
+    digest(JSON.stringify([u.messages, lineage(store, u.messages[0])])) !==
+      u.version ||
+    !selected.every((m) => store.available(m))
+  )
+    throw Error("Source changed");
   const goals = context.map((t, i) => ({
     key: "g" + i,
     title: t.title,
@@ -245,8 +237,12 @@ export async function analyze(
   const answer = output.parse(
     JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, "")),
   );
+  const root = digest(u.chain.at(-1)!.request).slice(0, 24);
+  const delegated = u.chain.length > 1;
+  const related = context.filter((t) => t.root === root);
+  const titleKey = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
   const observations = answer.tasks.map((task, i): Observation => {
-    const match =
+    let match =
       task.match === null
         ? undefined
         : context[goals.findIndex((g) => g.key === task.match)];
@@ -260,12 +256,28 @@ export async function analyze(
     const explicit =
       task.quote.trim().length >= 4 &&
       inputs.some(
-        (m) => task.evidence.includes(m.id) && m.text.includes(task.quote),
+        (m) =>
+          task.evidence.includes(m.id) &&
+          m.text.includes(task.quote) &&
+          (task.plan !== "Unplanned" || supportsUnplanned(m.text, task.quote)),
       );
+    // A delegate's first answer need not belong to the parent's first goal.
+    // Only infer a match within this request, never from a shared project.
+    const title = titleKey(task.title);
+    const named = related.filter((t) => titleKey(t.title) === title);
+    if (!match && named.length === 1) match = named[0];
+    if (!match && related.length === 1 && answer.tasks.length === 1)
+      match = related[0];
+    const duplicate = answer.tasks
+      .slice(0, i)
+      .filter((t) => titleKey(t.title) === title).length;
     const id =
-      match?.id ?? digest(u.chain.at(-1)!.request + "/" + i).slice(0, 24);
+      match?.id ??
+      (answer.tasks.length === 1 && !related.length
+        ? root
+        : digest(JSON.stringify([root, title, duplicate])).slice(0, 24));
     // Attach the local request even in final-only mode, without sending its text or links.
-    const request = u.messages.find((m) => m.kind === "Request");
+    const request = u.chain[0];
     if (request && !evidence.some((e) => e.kind === "Request"))
       evidence.unshift({
         thread: request.thread,
@@ -276,6 +288,9 @@ export async function analyze(
       });
     return {
       id,
+      root,
+      delegated,
+      unassigned: delegated && !match && related.length > 1,
       day: u.day,
       at: u.at,
       run: u.run,
@@ -295,6 +310,6 @@ export async function analyze(
       plan: explicit && !u.run ? task.plan : (match?.plan ?? "Unknown"),
     };
   });
-  store.save(u.id, u.day, u.version, policy, observations, now());
+  store.save(u.id, u.day, u.version, policy, observations, now(), sources);
   return true;
 }

@@ -27,6 +27,17 @@ export type Source = {
   cursor: number;
   failed: number;
 };
+// This metadata stays in the assessment, never in a report or model prompt.
+export type ContextSource = Pick<Source, "id" | "project" | "parent">;
+type StoredAssessment = {
+  observations: Observation[];
+  sources: ContextSource[];
+};
+function decodeAssessment(json: string): StoredAssessment {
+  const data = JSON.parse(json) as Observation[] | StoredAssessment;
+  // Pre-provenance assessments remain readable, but cannot seed a new prompt.
+  return Array.isArray(data) ? { observations: data, sources: [] } : data;
+}
 const tables = [
   "source",
   "marker",
@@ -118,7 +129,31 @@ export class Store {
       )
       .all(from, to) as Message[];
   }
-  available(e: Evidence) {
+  originalRequest(request: string) {
+    return this.db
+      .prepare(
+        // A surviving retry must not become the new anchor if its original
+        // request has been deleted. Only the original marker owns this ID.
+        `SELECT m.* FROM message m JOIN marker r ON r.thread=m.thread AND r.seq=m.seq
+         WHERE m.request=? AND m.kind='Request' AND r.state='request'
+           AND r.retry IS NULL AND m.request=m.thread || ':' || r.request
+         ORDER BY m.at,m.seq LIMIT 1`,
+      )
+      .get(request) as Message | undefined;
+  }
+  precedingRequest(thread: string, at: number) {
+    return this.db
+      .prepare(
+        "SELECT request FROM message WHERE thread=? AND kind='Request' AND at<=? ORDER BY at DESC,seq DESC LIMIT 1",
+      )
+      .pluck()
+      .get(thread, at) as string | undefined;
+  }
+  available(
+    e: Pick<Evidence, "thread" | "seq" | "digest" | "kind"> & {
+      links?: string[];
+    },
+  ) {
     return !!this.db
       .prepare(
         "SELECT 1 FROM message JOIN source ON thread=id WHERE thread=? AND seq=? AND digest=? AND kind=? AND failed=0",
@@ -165,10 +200,27 @@ export class Store {
     policy: string,
     observations: Observation[],
     created: number,
+    sources: ContextSource[] = [],
   ) {
     this.db
       .prepare("INSERT OR REPLACE INTO assessment VALUES (?,?,?,?,?,?)")
-      .run(unit, day, version, policy, JSON.stringify(observations), created);
+      .run(
+        unit,
+        day,
+        version,
+        policy,
+        JSON.stringify({ observations, sources }),
+        created,
+      );
+  }
+  candidates(policy: string, day: string) {
+    const rows = this.db
+      .prepare(
+        "SELECT observations FROM assessment WHERE policy=? AND day<=? ORDER BY created DESC LIMIT 500",
+      )
+      .pluck()
+      .all(policy, day) as string[];
+    return rows.map(decodeAssessment).filter((row) => row.sources.length > 0);
   }
   assessments(from: string, to: string) {
     const rows = this.db
@@ -185,7 +237,7 @@ export class Store {
     }[];
     return rows.map((r) => ({
       ...r,
-      observations: JSON.parse(r.observations) as Observation[],
+      observations: decodeAssessment(r.observations).observations,
     }));
   }
   issue(day: string, issued: number, body: unknown, seen = false) {

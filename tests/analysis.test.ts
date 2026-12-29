@@ -253,3 +253,43 @@ test("excluded child text is never retrieved, even on a retry or a project chang
   );
   assert.equal(f.harness.inspection.sdk.callsTo("threads.message").length, 2);
 });
+
+test("Unplanned requires explicit evidence, including context around the quoted span", async (t) => {
+  const sample = turn();
+  const f = fixture(sample);
+  t.after(() => f.harness.lifecycle.dispose());
+  for (const [text, quote, plan] of [
+    ["Update guide", "Update guide", "Unknown"],
+    ["Unexpected test result", "Unexpected test result", "Unknown"],
+    ["Change of plans. Fix this now.", "Change of plans", "Unplanned"],
+    ["This was not an unexpected outage.", "unexpected outage", "Unknown"],
+    ["Was this unplanned?", "unplanned", "Unknown"],
+    [
+      "If this is an unexpected request, tell me.",
+      "unexpected request",
+      "Unknown",
+    ],
+    ["Unexpected outage outside the plan.", "Unexpected outage", "Unplanned"],
+    ["Внеплановая задача, обнови сайт.", "Внеплановая задача", "Unplanned"],
+    ["Это не внеплановая задача.", "внеплановая задача", "Unknown"],
+  ]) {
+    sample.user.text = text;
+    sample.t.updatedAt++;
+    await f.sync();
+    const [u] = units(f.store, f.store.messages(day), opts);
+    const task = { ...JSON.parse(answer()).tasks[0], quote };
+    await analyze(
+      f.store,
+      f.bb.sdk.threads,
+      u,
+      opts,
+      async () => JSON.stringify({ tasks: [task] }),
+      signal,
+    );
+    assert.equal(
+      f.store.assessments(day, day)[0].observations[0].plan,
+      plan,
+      text,
+    );
+  }
+});

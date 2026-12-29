@@ -38,6 +38,7 @@ function Card({ threadId }: { threadId: string }) {
   const navigate = useBbNavigate();
   if (!state?.card || !state.thread || state.thread !== threadId) return null;
   const c = state.card;
+  const pending = c.stats.eligible > c.stats.analyzed;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-4 py-2 text-xs">
       <div className="min-w-0 flex-1 basis-44">
@@ -46,14 +47,16 @@ function Card({ threadId }: { threadId: string }) {
           {dateLabel(c.day)} · {c.recap}
         </p>
         <strong>
-          {plural(c.count, "task")} · {c.statuses.Completed} completed ·{" "}
-          {plural(c.stats.threads, "active thread")}
+          {pending && !c.count
+            ? plural(c.stats.requests + c.stats.replies, "message")
+            : plural(c.count, "task") +
+              " · " +
+              c.statuses.Completed +
+              " completed"}{" "}
+          · {plural(c.stats.threads, "active thread")}
         </strong>
         <p className="truncate">
-          {c.summary ||
-            (c.stats.eligible > c.stats.analyzed
-              ? "Analysis pending"
-              : "No assessed outcomes")}
+          {c.summary || (pending ? "Analysis pending" : "No assessed outcomes")}
         </p>
       </div>
       <Button

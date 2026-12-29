@@ -14,6 +14,9 @@ export type Evidence = {
 };
 export type Observation = {
   id: string;
+  root?: string;
+  delegated?: boolean;
+  unassigned?: boolean;
   day: string;
   at: number;
   title: string;
@@ -35,8 +38,18 @@ function merge(previous: Observation | undefined, next: Observation) {
       e,
     ]),
   );
+  // A successful child step alone cannot close its parent or clear an
+  // unresolved alert. Keep the actionable finding and add the child's proof.
+  const keepParent =
+    next.delegated &&
+    !next.attention &&
+    (previous.attention ||
+      previous.status === "Blocked" ||
+      (!previous.delegated && next.status === "Completed"));
   return {
-    ...next,
+    ...(keepParent ? previous : next),
+    at: next.at,
+    day: next.day,
     primary: previous.primary,
     plan: next.plan === "Unknown" ? previous.plan : next.plan,
     projects: [...new Set([...previous.projects, ...next.projects])],
@@ -48,9 +61,26 @@ export function aggregate(events: Observation[]) {
   const personal = new Map<string, Observation>(),
     runs = new Map<string, Observation>();
   const days = new Map<string, Set<string>>();
+  const unassigned: Observation[] = [];
+  // Delegates may finish before the parent has split the request into goals.
+  const roots = new Map<string, Set<string>>();
+  for (const item of events) {
+    if (!item.root || item.delegated || item.run) continue;
+    if (!roots.has(item.root)) roots.set(item.root, new Set());
+    roots.get(item.root)!.add(item.id);
+  }
   for (const item of [...events].sort((a, b) => a.at - b.at)) {
     if (item.run) {
       runs.set(item.run, merge(runs.get(item.run), item));
+      continue;
+    }
+    const parentGoals = item.root && roots.get(item.root);
+    if (
+      item.delegated &&
+      (item.unassigned ||
+        (parentGoals && parentGoals.size > 1 && !parentGoals.has(item.id)))
+    ) {
+      unassigned.push(item);
       continue;
     }
     if (!days.has(item.day)) days.set(item.day, new Set());
@@ -70,6 +100,7 @@ export function aggregate(events: Observation[]) {
   return {
     tasks,
     background: [...runs.values()],
+    unassigned,
     statuses,
     planning,
     chart,

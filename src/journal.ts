@@ -119,7 +119,10 @@ function statistics(
   const requests = rows.filter((m) => m.kind === "Request");
   const results = rows.filter((m) => m.kind === "Result");
   const visible = [...requests, ...results];
-  const eligibleCount = count(queue.filter(eligible));
+  const eligibleRequests = new Set(
+    queue.filter(eligible).map((u) => u.request),
+  );
+  const eligibleCount = eligibleRequests.size;
   return {
     threads: new Set(visible.map((m) => m.thread)).size,
     requests: new Set(requests.map((m) => m.request)).size,
@@ -128,6 +131,15 @@ function statistics(
     archives: store.archives(from, to, until),
     eligible: eligibleCount,
     analyzed: eligibleCount - count(pending),
+    waiting: count(
+      queue.filter(
+        (u) =>
+          u.waitingForResult &&
+          !u.excluded &&
+          !u.unknown &&
+          !eligibleRequests.has(u.request),
+      ),
+    ),
     excluded: count(queue.filter((u) => u.excluded)),
     unknown: count(queue.filter((u) => !u.excluded && u.unknown)),
     runs: new Set(queue.flatMap((u) => (u.run ? [u.run] : []))).size,
@@ -213,6 +225,7 @@ function decorateGroup(
     ...base,
     tasks: decorate(base.tasks, latest, available),
     background: decorate(base.background, [], available),
+    unassigned: decorate(base.unassigned, [], available),
   };
 }
 export function view(
@@ -229,10 +242,17 @@ export function view(
   const issued = weekly ? undefined : store.report<Snapshot>(date);
   const live = snapshot(store, from, to, opts);
   const saved = issued?.body ?? live;
-  const latest =
-    !weekly && saved.facts.length
-      ? store.assessments(date, "9999-12-31").flatMap((a) => a.observations)
-      : [];
+  // A later assessment can disappear, become excluded or be invalidated
+  // by edits. Only current, supported evidence can change the Now label.
+  let latest: Observation[] = [];
+  if (!weekly && (saved.facts.length || live.facts.length)) {
+    const current = period(store, date, "9999-12-31", opts);
+    const pending = new Set(current.pending.map((u) => u.id));
+    latest = current.assessedUnits
+      .filter((a) => !pending.has(a.unit))
+      .flatMap((a) => a.observations)
+      .filter((o) => o.evidence.every((e) => store.available(e)));
+  }
   const chart = aggregate(
     weekly ? live.facts : snapshot(store, mondayDate, sunday, opts).facts,
   ).chart;
@@ -253,6 +273,7 @@ export function view(
         .flatMap((a) => a.observations)
         .filter((item) => item.at <= issued.issued)
     : [];
+  latest = aggregate(latest).tasks;
   const group = decorateGroup(store, saved.facts, latest);
   const repeated = new Map<string, Set<string>>();
   for (const o of live.facts) {
@@ -292,8 +313,11 @@ export function view(
     issued: issued?.issued ?? null,
     stats: saved.stats,
     coverage: live.stats,
+    hasAfter: !!(late.length || after.length),
+    hasSupplement: !!extra.length,
     after: decorateGroup(store, after, latest),
     afterMessages: late.filter((m) => m.kind !== "Progress").length,
+    afterProgress: late.filter((m) => m.kind === "Progress").length,
     supplement: decorateGroup(store, extra, latest),
   };
 }
